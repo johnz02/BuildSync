@@ -3,7 +3,7 @@ const { chromium } = require("playwright"),
 (async () => {
   const b = await chromium.launch({ channel: "msedge" });
   try {
-    const p = await b.newPage({ viewport: { width: 1440, height: 950 } });
+    const p = await b.newPage({ locale:"zh-CN",viewport: { width: 1440, height: 950 } });
     p.setDefaultTimeout(2800);
     p.on("pageerror", (e) => console.error(e));
     await p.goto(

@@ -2,7 +2,7 @@ const { chromium } = require("playwright"),
   assert = require("node:assert");
 (async () => {
   const b = await chromium.launch({ channel: "msedge" }),
-    ctx = await b.newContext({ viewport: { width: 1440, height: 950 } }), p = await ctx.newPage();
+    ctx = await b.newContext({ locale:"zh-CN",viewport: { width: 1440, height: 950 } }), p = await ctx.newPage();
   try {
     p.setDefaultTimeout(2400);
     const errors = [];

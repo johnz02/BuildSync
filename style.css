@@ -766,3 +766,53 @@ summary {
     flex-wrap: wrap;
   }
 }
+
+.lang {
+  margin-left: auto;
+  font-size: 13px;
+  border: 1px solid #dbe3f1;
+  padding: 5px 10px;
+  border-radius: 7px;
+  color: #2554bb;
+  flex: none;
+}
+:lang(en) .bar {
+  font-size: 12px;
+  padding-left: 6px;
+}
+html[lang="en-AU"] aside button {
+  padding-inline: 8px;
+  gap: 7px;
+}
+html[lang="en-AU"] .project span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+html[lang="en-AU"] .drawer h1 {
+  font-size: 22px;
+}
+@media (max-width: 767px) {
+  header {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .role .lucide:first-child {
+    display: none;
+  }
+  .lang {
+    padding: 4px 6px;
+  }
+  html[lang="en-AU"] h1 {
+    font-size: 18px;
+  }
+  html[lang="en-AU"] .quantity {
+    display: none;
+  }
+  html[lang="en-AU"] .item {
+    overflow-wrap: anywhere;
+  }
+  html[lang="en-AU"] .role {
+    padding-right: 3px;
+    gap: 1px;
+  }
+}

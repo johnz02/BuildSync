@@ -1,4 +1,13 @@
 <script setup>
+import {
+  memo,
+  field,
+  en,
+  tr,
+  toggleLanguage,
+  weekday,
+  monthLabel,
+} from "./locale.js";
 import { ref, computed, watch } from "vue";
 import {
   Inbox,
@@ -47,7 +56,10 @@ const day = 86400000,
   delta = (a, b) => (Date.parse(a) - Date.parse(b)) / day,
   monday = shift(today, -((new Date(today).getUTCDay() + 6) % 7)),
   d = (n) => shift(monday, n),
-  md = (s) => s.slice(5).replace("-", "/"),
+  md = (s) =>
+    en.value
+      ? s.slice(5).split("-").reverse().join("/")
+      : s.slice(5).replace("-", "/"),
   range = (t) => md(t.a) + " – " + md(t.b),
   now = () =>
     new Date(Date.now() + 8 * 3600000)
@@ -302,7 +314,7 @@ function csv(ls) {
     l.code,
     l.action,
     l.diff,
-    l.memo,
+    memo(l),
     l.snapshot?.rev,
     JSON.stringify(l.snapshot),
   ]);
@@ -310,9 +322,15 @@ function csv(ls) {
     .map((row) =>
       row
         .map(
-          (x) =>
+          (x,index) =>
             '"' +
-            String(x ?? "")
+            String(
+              row !== header && index === 10
+                ? (x ?? "")
+                : typeof x === "string" && !x.startsWith("{")
+                  ? tr(x)
+                  : (x ?? ""),
+            )
               .replace(/^[=+@-]/, "'$&")
               .replaceAll('"', '""') +
             '"',
@@ -526,6 +544,7 @@ const matches = (t) =>
     t.diff,
     t.memo,
   ]
+    .map((v) => [v, tr(v)].join(" "))
     .join(" ")
     .toLowerCase()
     .includes(q.value.trim().toLowerCase());
@@ -792,9 +811,10 @@ function logsAll() {
               d="M1 10L18 1L35 10L18 19ZM1 15L18 24V35L1 26Z"
             />
             <path fill="#77a3ff" d="M35 15L21 23V34L35 26Z" /></svg
-          >筑序 <small>BuildSync</small>
+          >{{ tr(en ? "BuildSync" : "筑序") }}
+          <small v-if="!en">BuildSync</small>
         </div>
-        <div class="cap">工作空间</div>
+        <div class="cap">{{ tr("工作空间") }}</div>
         <button
           v-for="(p, i) in pages.slice(0, internal ? 6 : 4)"
           :class="{ active: page === i }"
@@ -802,16 +822,16 @@ function logsAll() {
         >
           <component
             :is="[CalendarDays, ArrowLeftRight, History, Bell, Inbox, Users][i]"
-          />{{ p
+          />{{ tr(p)
           }}<b v-if="i === 1 && actionable.length" class="count">{{
-            actionable.length
+            tr(actionable.length)
           }}</b
           ><b v-if="i === 3 && unread.length" class="count">{{
-            unread.length
+            tr(unread.length)
           }}</b>
         </button>
         <hr />
-        <div class="cap">{{ internal ? "客户公司" : "所属公司" }}</div>
+        <div class="cap">{{ tr(internal ? "客户公司" : "所属公司") }}</div>
         <template v-for="(c, i) in companies"
           ><button
             v-if="internal || user.r === i + 1"
@@ -822,16 +842,16 @@ function logsAll() {
               class="company"
               :style="{ background: ['#6388e1', '#56ac9f', '#9788d4'][i] }"
             ></i
-            >{{ c }}
+            >{{ tr(c) }}
           </button></template
         >
         <button
           class="mt-auto border-t pt-5! pb-5!"
           @click.stop="toggle('account')"
         >
-          <b class="avatar">{{ user.name[0] }}</b><span
+          <b class="avatar">{{ tr(user.name)[0] }}</b><span
             class="text-left truncate"
-            >{{ user.name }}<small>{{ role(user) }}</small></span
+            >{{ tr(user.name) }}<small>{{ tr(role(user)) }}</small></span
           ><ChevronsUpDown class="ml-auto" />
         </button>
       </aside>
@@ -839,12 +859,22 @@ function logsAll() {
         <header>
           <button class="menuToggle" @click="mobile = true"><Menu /></button
           ><span class="hidden md:flex items-center gap-3"
-            ><PanelLeft /> 工作空间 <ChevronRight :size="14" /></span
-          >{{ pages[page] }}
-          <button class="ml-auto role" @click.stop="toggle('account')">
-            <Building2 />{{ internal ? "乙方 · 内部人员" : "甲方 · 客户"
+            ><PanelLeft /> {{ tr("工作空间") }}
+            <ChevronRight :size="14" /></span
+          >{{ tr(pages[page]) }}
+          <button
+            type="button"
+            class="lang"
+            @click="toggleLanguage"
+            :aria-label="en ? '切换到中文' : 'Switch to English'"
+          >
+            {{ en ? "中文" : "English" }}</button><button
+            class="role"
+            @click.stop="toggle('account')"
+          >
+            <Building2 />{{ tr(internal ? "乙方 · 内部人员" : "甲方 · 客户")
             }}<ChevronDown :size="14" /></button
-          ><button class="relative" aria-label="消息通知" @click="go(3)">
+          ><button class="relative" :aria-label="tr('消息通知')" @click="go(3)">
             <Bell /><i v-if="unread.length" class="notify"></i>
           </button>
         </header>
@@ -854,9 +884,10 @@ function logsAll() {
           @click.stop
         >
           <small>{{
-            demo ? "切换演示身份" : user.name + " · " + role(user)
+            tr(demo ? "切换演示身份" : user.name + " · " + role(user))
           }}</small><button v-for="p in demo ? people : []" @click="login(p)">
-            {{ role(p) }} · {{ p.name }}<Check v-if="p.email === user.email" />
+            {{ tr(role(p)) }} · {{ tr(p.name)
+            }}<Check v-if="p.email === user.email" />
           </button>
           <hr />
           <button
@@ -867,49 +898,53 @@ function logsAll() {
               go(0);
             "
           >
-            <LogOut />退出并前往登录
+            <LogOut />{{ tr("退出并前往登录") }}
           </button>
         </div>
         <section>
           <div class="flex items-center gap-3 mb-6">
-            <h1>{{ pages[page] }}</h1>
+            <h1>{{ tr(pages[page]) }}</h1>
             <span v-if="page < 3" class="quantity">{{
-              page === 2 ? logs.length + " 条" : rows.length + " 项任务"
+              tr(page === 2 ? logs.length + " 条" : rows.length + " 项任务")
             }}</span>
             <button
               v-if="internal && !page"
               class="primary ml-auto"
               @click="open(null, '新增项目')"
             >
-              <Plus />新增项目
+              <Plus />{{ tr("新增项目") }}
             </button>
           </div>
           <article v-if="page === 5" class="manage">
-            <h3>客户与成员</h3>
+            <h3>{{ tr("客户与成员") }}</h3>
             <form @submit.prevent="addOrg">
               <input
                 required
                 v-model="newOrg"
-                placeholder="客户公司名称"
-              /><button class="btn">创建公司</button>
+                :placeholder="tr('客户公司名称')"
+              /><button class="btn">{{ tr("创建公司") }}</button>
             </form>
             <select v-model="org">
-              <option v-for="(c, i) in companies" :value="i">{{ c }}</option>
+              <option v-for="(c, i) in companies" :value="i">
+                {{ tr(c) }}
+              </option>
             </select>
             <form @submit.prevent="send">
               <input
                 type="email"
                 required
                 v-model="invite"
-                placeholder="成员邮箱"
-              /><button class="primary">生成邀请</button>
+                :placeholder="tr('成员邮箱')"
+              /><button class="primary">{{ tr("生成邀请") }}</button>
             </form>
-            <small>模拟邀请 · 退出后使用对应邮箱和一次性邀请码注册。</small>
+            <small>{{
+              tr("模拟邀请 · 退出后使用对应邮箱和一次性邀请码注册。")
+            }}</small>
             <div
               class="item"
               v-for="p in state.invites.filter((p) => p.r === org + 1)"
             >
-              {{ p.email }} <b>邀请码 {{ p.code }}</b
+              {{ p.email }} <b>{{ tr("邀请码") }} {{ tr(p.code) }}</b
               ><button
                 class="btn"
                 @click="
@@ -917,7 +952,7 @@ function logsAll() {
                   log(null, '撤销邀请', p.email);
                 "
               >
-                撤销邀请
+                {{ tr("撤销邀请") }}
               </button>
             </div>
             <div
@@ -926,7 +961,7 @@ function logsAll() {
                 (p) => p.r === org + 1,
               )"
             >
-              {{ p.name }} · {{ p.email
+              {{ tr(p.name) }} · {{ p.email
               }}<button
                 v-if="p.hash"
                 class="btn"
@@ -935,64 +970,68 @@ function logsAll() {
                   log(null, p.disabled ? '停用成员' : '启用成员', p.email);
                 "
               >
-                {{ p.disabled ? "启用" : "停用" }}</button
-              ><small v-else>演示成员</small>
+                {{ tr(p.disabled ? "启用" : "停用") }}</button
+              ><small v-else>{{ tr("演示成员") }}</small>
             </div>
             <hr />
-            <h3>业务类别</h3>
-            <p>{{ state.cats.join("　·　") }}</p>
+            <h3>{{ tr("业务类别") }}</h3>
+            <p>{{ tr(state.cats.join("　·　")) }}</p>
             <form @submit.prevent="category">
               <input
                 required
                 v-model="newCat"
-                placeholder="新增业务类别"
-              /><button class="btn">添加类别</button>
+                :placeholder="tr('新增业务类别')"
+              /><button class="btn">{{ tr("添加类别") }}</button>
             </form>
           </article>
           <article v-else-if="page === 4">
             <div class="item">
-              <strong>邮件解析队列</strong
-              ><small>模拟数据 · 按工单号去重</small>
+              <strong>{{ tr("邮件解析队列") }}</strong><small>{{
+                tr("模拟数据 · 按工单号去重")
+              }}</small>
             </div>
             <div v-for="m in state.mail" class="item">
               <div>
-                {{ m.name
+                {{ tr(m.name)
                 }}<small
-                  >{{ m.code }} · {{ companies[m.c] || "客户未匹配" }} ·
-                  {{ m.cat }}</small
+                  >{{ tr(m.code) }} · {{ tr(companies[m.c] || "客户未匹配") }} ·
+                  {{ tr(m.cat) }}</small
                 >
               </div>
               <div>
-                {{ m.address || "地址缺失" }}<small>{{ period(m) }}</small>
+                {{ tr(m.address || "地址缺失")
+                }}<small>{{ tr(period(m)) }}</small>
               </div>
               <span>{{
-                m.done
-                  ? "已导入"
-                  : duplicate(m)
-                    ? "重复工单"
-                    : !m.address || m.c < 0
-                      ? "信息不完整"
-                      : "待核对"
+                tr(
+                  m.done
+                    ? "已导入"
+                    : duplicate(m)
+                      ? "重复工单"
+                      : !m.address || m.c < 0
+                        ? "信息不完整"
+                        : "待核对",
+                )
               }}</span><button class="btn" @click="prepare(m)">
-                {{ duplicate(m) ? "查看项目" : "核对导入" }}
+                {{ tr(duplicate(m) ? "查看项目" : "核对导入") }}
               </button>
             </div>
           </article>
           <article v-else-if="page === 3">
             <div v-if="soon.length && !only" class="item">
-              <b>未来 3 天开工</b>
+              <b>{{ tr("未来 3 天开工") }}</b>
               <div class="tools mb-0!">
                 <button class="btn" v-for="t in soon" @click="open(t)">
-                  {{ md(t.a) }} · {{ t.name }}
+                  {{ tr(md(t.a)) }} · {{ tr(t.name) }}
                 </button>
               </div>
             </div>
             <div class="item">
               <button @click="only = !only">
-                {{ only ? "显示全部" : "只看未读" }} ·
-                {{ unread.length }}</button
+                {{ tr(only ? "显示全部" : "只看未读") }} ·
+                {{ tr(unread.length) }}</button
               ><button class="btn" @click="notices.forEach(read)">
-                全部已读
+                {{ tr("全部已读") }}
               </button>
             </div>
             <button
@@ -1002,12 +1041,16 @@ function logsAll() {
             >
               <i v-if="!l.read.includes(user.email)" class="s0" />
               <div>
-                {{ l.name }} · {{ l.action
-                }}<small>{{ l.actor.name }}　{{ l.memo || l.diff }}</small>
+                {{ tr(l.name) }} · {{ tr(l.action)
+                }}<small
+                  >{{ tr(l.actor.name) }}　{{ memo(l) || tr(l.diff) }}</small
+                >
               </div>
-              <small class="ml-auto">{{ l.time }}</small>
+              <small class="ml-auto">{{ tr(l.time) }}</small>
             </button>
-            <p class="p-6" v-if="!(only ? unread : notices).length">暂无消息</p>
+            <p class="p-6" v-if="!(only ? unread : notices).length">
+              {{ tr("暂无消息") }}
+            </p>
           </article>
           <template v-else>
             <div v-if="page === 2" class="tools">
@@ -1022,22 +1065,27 @@ function logsAll() {
               >
                 <option :value="undefined">
                   {{
-                    {
-                      name: "全部项目",
-                      actor: "操作人",
-                      side: "甲乙方",
-                      action: "操作类型",
-                    }[k]
+                    tr(
+                      {
+                        name: "全部项目",
+                        actor: "操作人",
+                        side: "甲乙方",
+                        action: "操作类型",
+                      }[k],
+                    )
                   }}
                 </option>
-                <option v-for="s in [...new Set(opts)]">{{ s }}</option>
+                <option v-for="s in [...new Set(opts)]" :value="s">
+                  {{ tr(s) }}
+                </option>
               </select>
               <input
-                aria-label="起始日"
+                :aria-label="tr('起始日')"
                 type="date"
                 v-model="audit.from"
-              />至<input
-                aria-label="截止日"
+              />{{ tr("至")
+              }}<input
+                :aria-label="tr('截止日')"
                 type="date"
                 v-model="audit.to"
               /><button
@@ -1046,9 +1094,9 @@ function logsAll() {
                   q = '';
                 "
               >
-                重置</button
+                {{ tr("重置") }}</button
               ><button class="btn" :disabled="!logs.length" @click="csv(logs)">
-                导出 CSV
+                {{ tr("导出 CSV") }}
               </button>
             </div>
             <div class="flex flex-wrap gap-3 items-center mb-5">
@@ -1057,14 +1105,16 @@ function logsAll() {
                   v-model="q"
                   @input="!page && $event.target.value.trim() && view(2)"
                   :placeholder="
-                    page === 2
-                      ? '搜索项目、操作人或变更内容'
-                      : '搜全部日期 · 项目、地址、工单'
+                    tr(
+                      page === 2
+                        ? '搜索项目、操作人或变更内容'
+                        : '搜全部日期 · 项目、地址、工单',
+                    )
                   "
               /></label>
               <div v-if="!page" class="relative">
                 <button class="btn" @click.stop="toggle('filter')">
-                  <SlidersHorizontal />{{ statuses[filter] || "筛选"
+                  <SlidersHorizontal />{{ tr(statuses[filter] || "筛选")
                   }}<ChevronDown :size="14" />
                 </button>
                 <div v-if="pop === 'filter'" class="dropdown">
@@ -1075,24 +1125,24 @@ function logsAll() {
                       if (i === 3) view(2);
                     "
                   >
-                    {{ s }}<Check v-if="filter === i - 1" />
+                    {{ tr(s) }}<Check v-if="filter === i - 1" />
                   </button>
                 </div>
               </div>
               <button v-if="company >= 0" class="btn" @click="company = -1">
-                {{ companies[company] }}<X />
+                {{ tr(companies[company]) }}<X />
               </button>
               <select v-if="page === 0" class="btn" v-model="cat">
-                <option value="">全部业务</option>
-                <option v-for="s in state.cats">{{ s }}</option>
+                <option value="">{{ tr("全部业务") }}</option>
+                <option v-for="s in state.cats" :value="s">{{ tr(s) }}</option>
               </select>
               <div v-if="!page" class="switch ml-auto">
                 <button :class="{ on: !list && !month }" @click="view(0)">
-                  <ChartNoAxesGantt />时间轴</button
+                  <ChartNoAxesGantt />{{ tr("时间轴") }}</button
                 ><button :class="{ on: month }" @click="view(1)">
-                  <CalendarDays />月历</button
+                  <CalendarDays />{{ tr("月历") }}</button
                 ><button :class="{ on: list }" @click="view(2)">
-                  <List />列表
+                  <List />{{ tr("列表") }}
                 </button>
               </div>
             </div>
@@ -1102,13 +1152,13 @@ function logsAll() {
                 :class="{ chosen: !mine }"
                 @click="mine = false"
               >
-                全部提案 {{ pending.length }}</button
+                {{ tr("全部提案") }} {{ tr(pending.length) }}</button
               ><button
                 class="btn"
                 :class="{ chosen: mine }"
                 @click="mine = true"
               >
-                待我确认 {{ actionable.length }}
+                {{ tr("待我确认") }} {{ tr(actionable.length) }}
               </button>
             </div>
             <button
@@ -1119,20 +1169,19 @@ function logsAll() {
                 view(2);
               "
             >
-              有 {{ backlog.length }} 项待排期，查看列表 →
+              {{ tr("有") }} {{ tr(backlog.length) }}
+              {{ tr("项待排期，查看列表 →") }}
             </button>
             <article v-if="page !== 2">
               <div
                 v-if="!page && !list"
                 class="calendar flex flex-wrap items-center gap-3"
               >
-                <strong
-                  >{{ first.slice(0, 4) }}年{{ +first.slice(5, 7) }}月</strong
-                >
+                <strong>{{ tr(monthLabel(first)) }}</strong>
                 <div class="flex gap-1">
-                  <button aria-label="上一周" @click="move(-1)">
+                  <button :aria-label="tr('上一周')" @click="move(-1)">
                     <ChevronLeft /></button
-                  ><button aria-label="下一周" @click="move(1)">
+                  ><button :aria-label="tr('下一周')" @click="move(1)">
                     <ChevronRight />
                   </button>
                 </div>
@@ -1142,51 +1191,54 @@ function logsAll() {
                     if (month) view(1);
                   "
                 >
-                  今天
+                  {{ tr("今天") }}
                 </button>
                 <div class="legend flex ml-auto gap-5">
                   <span v-for="i in [0, 1, 3]" :class="'s' + i"
-                    ><i />{{ statuses[i] }}</span
+                    ><i />{{ tr(statuses[i]) }}</span
                   >
                 </div>
               </div>
               <div class="month" v-if="!page && month && !compact">
-                <b v-for="s in '一二三四五六日'">周{{ s }}</b>
+                <b v-for="i in 7">{{ tr(weekday(i - 1)) }}</b>
                 <div v-for="s in monthDays" :class="{ today: s === today }">
-                  {{ s.slice(8)
+                  {{ tr(s.slice(8))
                   }}<template v-if="s.slice(0, 7) === monthStart.slice(0, 7)"
                     ><button
                       v-for="t in rows.filter((t) => t.a <= s && t.b >= s)"
                       :class="'s' + t.status"
                       @click="open(t)"
                     >
-                      {{ t.pending ? "● " : "" }}{{ t.name }} · {{ t.task }}
+                      {{ tr(t.pending ? "● " : "") }}{{ tr(t.name) }} ·
+                      {{ tr(t.task) }}
                     </button></template
                   >
                 </div>
               </div>
               <div v-if="!page && !list && !month" class="timeline">
                 <div class="line head">
-                  <div class="pl-6">项目 / 客户</div>
+                  <div class="pl-6">{{ tr("项目 / 客户") }}</div>
                   <div class="grid grid-cols-7 h-full">
                     <div
                       v-for="(day, i) in dates"
                       :class="{ today: day === today }"
                       class="date"
                     >
-                      周{{ "一二三四五六日"[i]
+                      {{ tr(weekday(i))
                       }}<b>{{
-                        day.slice(8) === "01" ? md(day) : day.slice(8)
+                        tr(day.slice(8) === "01" ? md(day) : day.slice(8))
                       }}</b>
                     </div>
                   </div>
-                  <div>操作</div>
+                  <div>{{ tr("操作") }}</div>
                 </div>
                 <div v-for="t in rows" class="line">
                   <button class="project" @click="open(t)">
                     <Building :i="t.id" /><span class="truncate"
-                      >{{ t.name
-                      }}<small>{{ companies[t.c] }} · {{ t.task }}</small></span
+                      >{{ tr(t.name)
+                      }}<small
+                        >{{ tr(companies[t.c]) }} · {{ tr(t.task) }}</small
+                      ></span
                     >
                   </button>
                   <div class="relative h-full grid grid-cols-7">
@@ -1198,21 +1250,23 @@ function logsAll() {
                     <button
                       class="bar"
                       :class="'s' + status(t)"
-                      :title="period(t) + ' · ' + statuses[status(t)]"
+                      :title="tr(period(t) + ' · ' + statuses[status(t)])"
                       :style="bar(t)"
                       @click="open(t)"
                     >
                       <i /><span class="truncate"
                         >{{
-                          statuses[t.status] +
-                          (t.pending ? " · " + wait(t) : "")
-                        }}　{{ range(t) }}</span
+                          tr(
+                            statuses[t.status] +
+                              (t.pending ? " · " + wait(t) : ""),
+                          )
+                        }}　{{ tr(range(t)) }}</span
                       >
                     </button>
                   </div>
                   <button
                     class="edit"
-                    :aria-label="showAction(t)"
+                    :aria-label="tr(showAction(t))"
                     @click="inspect(t)"
                   >
                     <CalendarClock />
@@ -1223,32 +1277,38 @@ function logsAll() {
                 <div v-for="t in rows" class="item" @click="open(t)">
                   <button class="project">
                     <Building :i="t.id" /><span
-                      >{{ t.name
+                      >{{ tr(t.name)
                       }}<small
-                        >{{ companies[t.c] }} · {{ t.cat }} ·
-                        {{ t.task }}</small
+                        >{{ tr(companies[t.c]) }} · {{ tr(t.cat) }} ·
+                        {{ tr(t.task) }}</small
                       ></span
                     >
                   </button>
                   <div>
-                    {{ t.pending ? "原排期 " : "" }}{{ period(t)
-                    }}<small>{{ t.address }}</small>
+                    {{ tr(t.pending ? "原排期 " : "") }}{{ tr(period(t))
+                    }}<small>{{ tr(t.address) }}</small>
                   </div>
                   <span :class="'s' + status(t)"
-                    ><i />{{ statuses[t.status]
-                    }}<small>{{ wait(t) }}</small></span
+                    ><i />{{ tr(statuses[t.status])
+                    }}<small>{{ tr(wait(t)) }}</small></span
                   ><button class="btn" @click.stop="inspect(t)">
-                    {{ showAction(t) }}
+                    {{ tr(showAction(t)) }}
                   </button>
                   <div v-if="t.pending" class="w-full text-amber-700">
-                    提议 {{ period(t.pending) }} · {{ t.pending.name }} ·
-                    {{ t.pending.reason }}
+                    {{ tr("提议") }} {{ tr(period(t.pending)) }} ·
+                    {{ tr(t.pending.name) }} ·
+                    {{ tr(t.pending.reason) }}
                   </div>
                 </div>
               </div>
               <p v-if="!rows.length" class="p-12 text-center">
-                暂无匹配项目{{
-                  !page && !list && !compact ? "，可切换至列表查看全部日期" : ""
+                {{ tr("暂无匹配项目")
+                }}{{
+                  tr(
+                    !page && !list && !compact
+                      ? "，可切换至列表查看全部日期"
+                      : "",
+                  )
                 }}
               </p>
             </article>
@@ -1257,9 +1317,11 @@ function logsAll() {
               class="mt-5"
             >
               <div v-if="!page" class="flex p-5 items-center">
-                <strong>最近动态</strong
-                ><button class="ml-auto text-blue-600" @click="go(2)">
-                  全部记录 <ArrowRight />
+                <strong>{{ tr("最近动态") }}</strong><button
+                  class="ml-auto text-blue-600"
+                  @click="go(2)"
+                >
+                  {{ tr("全部记录") }} <ArrowRight />
                 </button>
               </div>
               <button
@@ -1270,25 +1332,31 @@ function logsAll() {
                   (open(scope.find((t) => t.id === l.id)), (tab = 2))
                 "
               >
-                <b class="avatar">{{ l.actor.name[0] }}</b>
+                <b class="avatar">{{ tr(l.actor.name)[0] }}</b>
                 <div class="flex-1">
                   <small v-if="page"
-                    >#{{ l.seq }}　{{ l.code }}　{{
-                      l.snapshot ? "V" + l.snapshot.rev : ""
+                    >#{{ tr(l.seq) }}　{{ tr(l.code) }}　{{
+                      tr(l.snapshot ? "V" + l.snapshot.rev : "")
                     }}</small
-                  >{{ l.actor.name }}　{{ l.action }}　<b>{{ l.name }}</b
+                  >{{ tr(l.actor.name) }}　{{ tr(l.action) }}　<b>{{
+                    tr(l.name)
+                  }}</b
                   ><small v-if="l.diff"
                     ><span v-for="v in l.diff.split('；')" class="compare"
-                      ><span v-for="s in v.split(' → ')">{{ s }}</span></span
+                      ><span v-for="s in v.split(' → ')">{{
+                        tr(s)
+                      }}</span></span
                     ></small
                   ><small v-if="page"
-                    >{{ role(l.actor) }} · {{ l.actor.email }} · 登录于
-                    {{ l.actor.login }}<br />{{ l.memo }}</small
+                    >{{ tr(role(l.actor)) }} · {{ l.actor.email }}
+                    {{ tr("· 登录于") }} {{ tr(l.actor.login) }}<br />{{
+                      memo(l)
+                    }}</small
                   >
                 </div>
-                <small>{{ l.time }}</small>
+                <small>{{ tr(l.time) }}</small>
               </button>
-              <p v-if="!logs.length" class="p-8">暂无记录</p>
+              <p v-if="!logs.length" class="p-8">{{ tr("暂无记录") }}</p>
             </article>
           </template>
         </section>
@@ -1296,17 +1364,20 @@ function logsAll() {
       <div v-if="panel" class="shade overlay" @click.self="panel = ''">
         <form class="drawer" @submit.prevent="panel !== '项目详情' && save()">
           <h2>
-            {{ panel
+            {{ tr(panel)
             }}<button type="button" class="ml-auto" @click="panel = ''">
               <X />
             </button>
           </h2>
           <template v-if="panel === '项目详情'">
-            <h1>{{ selected.name }}</h1>
-            <small>{{ companies[selected.c] }} · {{ selected.address }}</small>
+            <h1>{{ tr(selected.name) }}</h1>
             <small
-              >{{ selected.code }} · {{ selected.cat }} · {{ selected.task }} ·
-              {{ selected.source }}</small
+              >{{ tr(companies[selected.c]) }} ·
+              {{ tr(selected.address) }}</small
+            >
+            <small
+              >{{ tr(selected.code) }} · {{ tr(selected.cat) }} ·
+              {{ tr(selected.task) }} · {{ tr(selected.source) }}</small
             >
             <div class="tools mt-4">
               <button
@@ -1316,51 +1387,61 @@ function logsAll() {
                 :class="{ chosen: tab === i }"
                 @click="tab = i"
               >
-                {{ s }}
+                {{ tr(s) }}
               </button>
             </div>
             <template v-if="tab === 0"
               ><div class="box">
-                {{ statuses[selected.status] }}　·　{{ wait(selected)
-                }}<small>最初约定　{{ period(selected.base) }}</small
-                ><strong>生效　{{ period(selected) }}</strong
+                {{ tr(statuses[selected.status]) }}　·　{{ tr(wait(selected))
+                }}<small
+                  >{{ tr("最初约定") }}　{{ tr(period(selected.base)) }}</small
+                ><strong>{{ tr("生效") }}　{{ tr(period(selected)) }}</strong
                 ><small
-                  >生效版本 V{{ selected.rev }} · 已改期
+                  >{{ tr(en ? "Version V" : "生效版本 V")
+                  }}{{ tr(selected.rev) }} · {{ tr(en ? "" : "已改期") }}
                   {{
-                    history.filter(
-                      (l) =>
-                        l.action === "确认改期" && !l.diff.startsWith("待排期"),
-                    ).length
+                    tr(
+                      history.filter(
+                        (l) =>
+                          l.action === "确认改期" &&
+                          !l.diff.startsWith("待排期"),
+                      ).length,
+                    )
                   }}
-                  次　{{
-                    selected.base
-                      ? "开工偏移 " + delta(selected.a, selected.base.a) + " 天"
-                      : ""
+                  {{ tr(en ? " changes · " : "次　")
+                  }}{{
+                    tr(
+                      selected.base
+                        ? "开工偏移 " +
+                            delta(selected.a, selected.base.a) +
+                            " 天"
+                        : "",
+                    )
                   }}</small
                 >
               </div>
-              <p>{{ selected.note }}</p>
-              <small>最后更新 {{ selected.updated }} AWST</small>
+              <p>{{ field("note", selected.note) }}</p>
+              <small
+                >{{ tr("最后更新") }} {{ tr(selected.updated) }} AWST</small
+              >
               <div v-if="selected.pending" class="box pending">
-                {{ wait(selected) }} ·
-                {{ selected.pending.name }} 提出<strong>{{
-                  period(selected.pending)
-                }}</strong
-                >{{ selected.pending.reason }}
-                <input v-model="reason" placeholder="处理意见（选填）" />
+                {{ tr(wait(selected)) }} · {{ tr(selected.pending.name) }}
+                {{ tr("提出")
+                }}<strong>{{ tr(period(selected.pending)) }}</strong
+                >{{ tr(selected.pending.reason) }}
+                <input v-model="reason" :placeholder="tr('处理意见（选填）')" />
                 <div class="flex gap-3" v-if="selected.pending.r !== user.r">
                   <button
                     type="button"
                     class="primary"
                     @click="resolve(selected, true)"
                   >
-                    确认改期</button
-                  ><button
+                    {{ tr("确认改期") }}</button><button
                     type="button"
                     class="btn"
                     @click="resolve(selected, false)"
                   >
-                    拒绝
+                    {{ tr("拒绝") }}
                   </button>
                 </div>
                 <button
@@ -1369,7 +1450,7 @@ function logsAll() {
                   class="btn"
                   @click="resolve(selected, false)"
                 >
-                  撤回提案
+                  {{ tr("撤回提案") }}
                 </button>
               </div>
               <div class="flex gap-3 my-5">
@@ -1379,13 +1460,12 @@ function logsAll() {
                   class="primary"
                   @click="open(selected, '调整排期')"
                 >
-                  调整排期</button
-                ><button
+                  {{ tr("调整排期") }}</button><button
                   type="button"
                   class="btn"
                   @click="open(selected, '编辑信息')"
                 >
-                  编辑信息
+                  {{ tr("编辑信息") }}
                 </button>
               </div>
               <div class="tools">
@@ -1395,27 +1475,26 @@ function logsAll() {
                   v-if="internal"
                   @click="sibling(selected)"
                 >
-                  新增同项目任务</button
-                ><button
+                  {{ tr("新增同项目任务") }}</button><button
                   type="button"
                   v-for="t in scope.filter(
                     (t) => t.group === selected.group && t.id !== selected.id,
                   )"
                   @click="open(t)"
                 >
-                  {{ t.task }} ↗
+                  {{ tr(t.task) }} ↗
                 </button>
               </div> </template
             ><template v-if="tab === 1">
               <textarea
-                placeholder="向对方发送项目留言…"
+                :placeholder="tr('向对方发送项目留言…')"
                 v-model="body"
               ></textarea
               ><button type="button" class="primary" @click="post">
-                发送留言</button
-              ><small v-if="!history.some((l) => l.action === '项目留言')"
-                >暂无留言</small
-              ></template
+                {{ tr("发送留言") }}</button
+              ><small v-if="!history.some((l) => l.action === '项目留言')">{{
+                tr("暂无留言")
+              }}</small></template
             >
             <button
               v-if="tab === 2"
@@ -1423,7 +1502,7 @@ function logsAll() {
               type="button"
               @click="csv(history)"
             >
-              导出任务历史
+              {{ tr("导出任务历史") }}
             </button>
             <div
               class="history"
@@ -1431,57 +1510,69 @@ function logsAll() {
                 (l) => tab === 2 || (tab === 1 && l.action === '项目留言'),
               )"
             >
-              #{{ l.seq }} · V{{ l.snapshot?.rev }}　{{ l.actor.name }} ·
-              {{ l.action
+              #{{ tr(l.seq) }} · V{{ tr(l.snapshot?.rev) }}　{{
+                tr(l.actor.name)
+              }}
+              · {{ tr(l.action)
               }}<small
-                >{{ l.time }} · {{ role(l.actor) }}<br />{{ l.actor.email }} ·
-                登录 {{ l.actor.login }}</small
+                >{{ tr(l.time) }} · {{ tr(role(l.actor)) }}<br />{{
+                  l.actor.email
+                }}
+                · 登录 {{ tr(l.actor.login) }}</small
               >
-              <p>{{ l.diff }}</p>
-              {{ l.memo }}
+              <p>{{ tr(l.diff) }}</p>
+              {{ memo(l) }}
               <details v-if="tab === 2 && l.snapshot">
-                <summary>当时的项目资料</summary>
-                {{ l.snapshot.name }} · {{ l.snapshot.address }} ·
-                {{ l.snapshot.cat }} · {{ l.snapshot.task }} ·
-                {{ statuses[l.snapshot.status] }} · {{ period(l.snapshot) }} ·
-                {{ l.snapshot.note }}
+                <summary>{{ tr("当时的项目资料") }}</summary>
+                {{ tr(l.snapshot.name) }} · {{ tr(l.snapshot.address) }} ·
+                {{ tr(l.snapshot.cat) }} · {{ tr(l.snapshot.task) }} ·
+                {{ tr(statuses[l.snapshot.status]) }} ·
+                {{ tr(period(l.snapshot)) }} ·
+                {{ field("note", l.snapshot.note) }}
               </details>
             </div>
           </template>
           <template v-else>
             <div v-if="panel === '调整排期'" class="box">
-              {{ selected.name
+              {{ tr(selected.name)
               }}<strong
-                >{{ selected.task }} · {{ selected.code }}<br />原排期
-                {{ period(selected) }}</strong
-              >提交后由对方确认，确认前原排期继续生效。
+                >{{ tr(selected.task) }} · {{ tr(selected.code) }}<br />{{
+                  tr("原排期")
+                }}
+                {{ tr(period(selected)) }}</strong
+              >{{ tr("提交后由对方确认，确认前原排期继续生效。") }}
               <small v-if="panel === '编辑信息'"
                 >{{
-                  internal
-                    ? "项目名称和地址会同步到同项目的所有任务。"
-                    : "甲方可修改施工备注，其他资料请留言联系乙方。"
+                  tr(
+                    internal
+                      ? "项目名称和地址会同步到同项目的所有任务。"
+                      : "甲方可修改施工备注，其他资料请留言联系乙方。",
+                  )
                 }}{{
-                  selected.pending ? "请先处理提案再完工或取消。" : ""
+                  tr(selected.pending ? "请先处理提案再完工或取消。" : "")
                 }}</small
               >
             </div>
             <template v-else>
               <label v-if="!selected && form.group == null"
-                >客户公司<select v-model="form.c">
-                  <option :value="-1">选择客户</option>
+                >{{ tr("客户公司")
+                }}<select v-model="form.c">
+                  <option :value="-1">{{ tr("选择客户") }}</option>
                   <option v-for="(c, i) in companies" :value="i">
-                    {{ c }}
+                    {{ tr(c) }}
                   </option>
                 </select></label
               >
               <label v-for="(title, k) in fields"
-                >{{ title
+                >{{ tr(title)
                 }}<select
                   v-if="k === 'cat'"
                   :disabled="!!selected && !internal"
                   v-model="form.cat"
                 >
-                  <option v-for="s in state.cats">{{ s }}</option></select
+                  <option v-for="s in state.cats" :value="s">
+                    {{ tr(s) }}
+                  </option></select
                 ><select
                   v-else-if="k === 'status'"
                   :disabled="!!selected && !internal"
@@ -1495,7 +1586,7 @@ function logsAll() {
                       : [1, 2, 0, 3]"
                     :value="i"
                   >
-                    {{ statuses[i] }}
+                    {{ tr(statuses[i]) }}
                   </option></select
                 ><input
                   v-else
@@ -1505,72 +1596,82 @@ function logsAll() {
                       ['name', 'address'].includes(k) &&
                       !selected)
                   "
-                  v-model.trim="form[k]"
+                  :value="field(k, form[k])"
+                  @input="form[k] = $event.target.value"
                   :required="k !== 'note'"
               /></label>
             </template>
             <template
               v-if="panel !== '编辑信息' && (selected || form.status !== 2)"
               ><label
-                >计划开工日期<input
-                  type="date"
-                  required
-                  v-model="form.a" /></label
+                >{{ tr("计划开工日期")
+                }}<input type="date" required v-model="form.a" /></label
               ><label
-                >预计完工日期<input
-                  type="date"
-                  required
-                  v-model="form.b" /></label
+                >{{ tr("预计完工日期")
+                }}<input type="date" required v-model="form.b" /></label
             ></template>
             <label v-if="selected"
-              >变更原因<textarea
+              >{{ tr("变更原因")
+              }}<textarea
                 v-model.trim="reason"
                 :required="panel === '调整排期'"
               ></textarea>
             </label>
-            <p class="text-red-600">{{ error }}</p>
+            <p class="text-red-600">{{ tr(error) }}</p>
             <button class="primary w-full mt-5">
-              {{ panel === "调整排期" ? "提交改期" : "保存" }}
+              {{ tr(panel === "调整排期" ? "提交改期" : "保存") }}
             </button>
           </template>
         </form>
       </div>
     </template>
     <form v-else class="auth" @submit.prevent="submit">
-      <h1>筑序 · {{ register ? "账号注册" : "登录" }}</h1>
-      <small>本机演示环境，请使用测试邮箱和密码</small>
+      <button
+        type="button"
+        class="lang"
+        @click="toggleLanguage"
+        :aria-label="en ? '切换到中文' : 'Switch to English'"
+      >
+        {{ en ? "中文" : "English" }}
+      </button>
+      <h1>
+        {{ tr(en ? "BuildSync" : "筑序") }} ·
+        {{ tr(register ? "账号注册" : "登录") }}
+      </h1>
+      <small>{{ tr("本机演示环境，请使用测试邮箱和密码") }}</small>
       <template v-if="register"
-        ><label>姓名<input v-model.trim="auth.name" required /></label
         ><label
-          >客户邀请码<input
+          >{{ tr("姓名") }}<input v-model.trim="auth.name" required /></label
+        ><label
+          >{{ tr("客户邀请码")
+          }}<input
             v-model.trim="auth.code"
             required
-            placeholder="由乙方在客户管理生成" /></label
+            :placeholder="tr('由乙方在客户管理生成')" /></label
       ></template>
-      <label>电子邮箱<input required type="email" v-model="auth.email" /></label
+      <label
+        >{{ tr("电子邮箱")
+        }}<input required type="email" v-model="auth.email" /></label
       ><label
-        >密码<input
-          required
-          minlength="6"
-          type="password"
-          v-model="auth.password"
+        >{{ tr("密码")
+        }}<input required minlength="6" type="password" v-model="auth.password"
       /></label>
-      <p class="text-red-600">{{ error }}</p>
+      <p class="text-red-600">{{ tr(error) }}</p>
       <button class="primary w-full my-4">
-        {{ register ? "注册并登录" : "登录" }}</button><button
+        {{ tr(register ? "注册并登录" : "登录") }}</button><button
         type="button"
         @click="
           register = !register;
           error = '';
         "
       >
-        {{ register ? "返回登录" : "注册账号" }}
+        {{ tr(register ? "返回登录" : "注册账号") }}
       </button>
       <hr />
       <button type="button" @click="login(people[0])">
-        进入乙方演示 <ArrowRight />
+        {{ tr("进入乙方演示") }} <ArrowRight />
       </button>
     </form>
-    <div v-if="msg" class="toast">{{ msg }}</div>
+    <div v-if="msg" class="toast">{{ tr(msg) }}</div>
   </div>
 </template>
