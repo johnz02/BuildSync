@@ -181,7 +181,9 @@ const companies = state.value.companies,
   newCat = ref(""),
   audit = ref({}),
   only = ref(false);
-const monthStart = computed(() => (week.value === 0 ? today : first.value).slice(0, 7) + "-01");
+const monthStart = computed(
+  () => (week.value === 0 ? today : first.value).slice(0, 7) + "-01",
+);
 const monthDays = computed(() => {
   let s = monthStart.value;
   return Array.from({ length: 42 }, (_, i) =>
@@ -199,7 +201,6 @@ function move(n) {
 function view(v) {
   list.value = v === 2;
   month.value = v === 1;
-
 }
 const wait = (t) =>
   t.pending
@@ -950,7 +951,8 @@ function logsAll() {
               class="item"
               v-for="p in state.invites.filter((p) => p.r === org + 1)"
             >
-              {{ p.email }} <b>{{ tr("邀请码") }} {{ tr(p.code) }}</b
+              <span>{{ p.email }}</span>
+              <b>{{ tr("邀请码") }} {{ tr(p.code) }}</b
               ><button
                 class="btn"
                 @click="
@@ -967,8 +969,8 @@ function logsAll() {
                 (p) => p.r === org + 1,
               )"
             >
-              {{ tr(p.name) }} · {{ p.email
-              }}<button
+              <span>{{ tr(p.name) }} · {{ p.email }}</span
+              ><button
                 v-if="p.hash"
                 class="btn"
                 @click="
@@ -990,13 +992,19 @@ function logsAll() {
               /><button class="btn">{{ tr("添加类别") }}</button>
             </form>
           </article>
-          <article v-else-if="page === 4">
+          <article v-else-if="page === 4" class="imports">
             <div class="item">
               <strong>{{ tr("邮件解析队列") }}</strong><small>{{
                 tr("模拟数据 · 按工单号去重")
               }}</small>
             </div>
-            <div v-for="m in state.mail" class="item">
+            <div class="columns gridHead" aria-hidden="true">
+              <span>{{ en ? "Project / Work order" : "项目 / 工单" }}</span
+              ><span>{{ en ? "Site / Dates" : "地址 / 排期" }}</span
+              ><span>{{ en ? "Import status" : "导入状态" }}</span
+              ><span>{{ en ? "Action" : "操作" }}</span>
+            </div>
+            <div v-for="m in state.mail" class="item columns">
               <div>
                 {{ tr(m.name)
                 }}<small
@@ -1041,11 +1049,18 @@ function logsAll() {
               </button>
             </div>
             <button
-              class="log"
+              class="log notice"
               v-for="l in only ? unread : notices"
               @click="jump(l)"
             >
-              <i v-if="!l.read.includes(user.email)" class="s0" />
+              <i
+                :style="{
+                  visibility: l.read.includes(user.email)
+                    ? 'hidden'
+                    : 'visible',
+                }"
+                class="s0"
+              />
               <div>
                 {{ tr(l.name) }} · {{ eventName(l.action)
                 }}<small
@@ -1183,7 +1198,9 @@ function logsAll() {
                 v-if="!page && !list"
                 class="calendar flex flex-wrap items-center gap-3"
               >
-                <strong>{{ tr(monthLabel(month ? monthStart : first)) }}</strong>
+                <strong>{{
+                  tr(monthLabel(month ? monthStart : first))
+                }}</strong>
                 <div class="flex gap-1">
                   <button :aria-label="tr('上一周')" @click="move(-1)">
                     <ChevronLeft /></button
@@ -1301,7 +1318,17 @@ function logsAll() {
                 </div>
               </div>
               <div class="cards" :class="{ hidden: !page && !list }">
-                <div v-for="t in rows" class="item" @click="open(t)">
+                <div
+                  v-if="rows.length"
+                  class="columns gridHead"
+                  aria-hidden="true"
+                >
+                  <span>{{ en ? "Project / Trade" : "项目 / 工种" }}</span
+                  ><span>{{ en ? "Dates / Site" : "排期 / 地址" }}</span
+                  ><span>{{ en ? "Job status" : "施工状态" }}</span
+                  ><span>{{ en ? "Action" : "操作" }}</span>
+                </div>
+                <div v-for="t in rows" class="item columns" @click="open(t)">
                   <button class="project">
                     <Building :i="t.id" /><span
                       >{{ tr(t.name)
