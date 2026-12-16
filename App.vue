@@ -1,4 +1,5 @@
 <script setup>
+import { snapshot, changeSummary, eventName } from "./locale.js";
 import {
   memo,
   field,
@@ -180,7 +181,7 @@ const companies = state.value.companies,
   newCat = ref(""),
   audit = ref({}),
   only = ref(false);
-const monthStart = computed(() => first.value.slice(0, 7) + "-01");
+const monthStart = computed(() => (week.value === 0 ? today : first.value).slice(0, 7) + "-01");
 const monthDays = computed(() => {
   let s = monthStart.value;
   return Array.from({ length: 42 }, (_, i) =>
@@ -198,8 +199,7 @@ function move(n) {
 function view(v) {
   list.value = v === 2;
   month.value = v === 1;
-  if (v === 1 && week.value === 0)
-    week.value = Math.ceil(delta(today.slice(0, 7) + "-01", monday) / 7);
+
 }
 const wait = (t) =>
   t.pending
@@ -312,17 +312,17 @@ function csv(ls) {
     role(l.actor),
     l.name,
     l.code,
-    l.action,
+    eventName(l.action),
     l.diff,
     memo(l),
     l.snapshot?.rev,
-    JSON.stringify(l.snapshot),
+    snapshot(l.snapshot),
   ]);
   let data = [header, ...lines]
     .map((row) =>
       row
         .map(
-          (x,index) =>
+          (x, index) =>
             '"' +
             String(
               row !== header && index === 10
@@ -905,7 +905,13 @@ function logsAll() {
           <div class="flex items-center gap-3 mb-6">
             <h1>{{ tr(pages[page]) }}</h1>
             <span v-if="page < 3" class="quantity">{{
-              tr(page === 2 ? logs.length + " 条" : rows.length + " 项任务")
+              en
+                ? page === 2
+                  ? logs.length + " record" + (logs.length === 1 ? "" : "s")
+                  : rows.length + " job" + (rows.length === 1 ? "" : "s")
+                : page === 2
+                  ? logs.length + " 条"
+                  : rows.length + " 项任务"
             }}</span>
             <button
               v-if="internal && !page"
@@ -1041,7 +1047,7 @@ function logsAll() {
             >
               <i v-if="!l.read.includes(user.email)" class="s0" />
               <div>
-                {{ tr(l.name) }} · {{ tr(l.action)
+                {{ tr(l.name) }} · {{ eventName(l.action)
                 }}<small
                   >{{ tr(l.actor.name) }}　{{ memo(l) || tr(l.diff) }}</small
                 >
@@ -1177,7 +1183,7 @@ function logsAll() {
                 v-if="!page && !list"
                 class="calendar flex flex-wrap items-center gap-3"
               >
-                <strong>{{ tr(monthLabel(first)) }}</strong>
+                <strong>{{ tr(monthLabel(month ? monthStart : first)) }}</strong>
                 <div class="flex gap-1">
                   <button :aria-label="tr('上一周')" @click="move(-1)">
                     <ChevronLeft /></button
@@ -1206,6 +1212,7 @@ function logsAll() {
                   }}<template v-if="s.slice(0, 7) === monthStart.slice(0, 7)"
                     ><button
                       v-for="t in rows.filter((t) => t.a <= s && t.b >= s)"
+                      :title="tr(t.name) + ' · ' + tr(t.task)"
                       :class="'s' + t.status"
                       @click="open(t)"
                     >
@@ -1233,10 +1240,17 @@ function logsAll() {
                   <div>{{ tr("操作") }}</div>
                 </div>
                 <div v-for="t in rows" class="line">
-                  <button class="project" @click="open(t)">
+                  <button
+                    class="project"
+                    :title="tr(t.name) + ' · ' + tr(t.task)"
+                    @click="open(t)"
+                  >
                     <Building :i="t.id" /><span class="truncate"
                       >{{ tr(t.name)
-                      }}<small
+                      }}<small v-if="en && t.pending" class="requestLabel">{{
+                        tr(wait(t))
+                      }}</small
+                      ><small
                         >{{ tr(companies[t.c]) }} · {{ tr(t.task) }}</small
                       ></span
                     >
@@ -1250,11 +1264,24 @@ function logsAll() {
                     <button
                       class="bar"
                       :class="'s' + status(t)"
-                      :title="tr(period(t) + ' · ' + statuses[status(t)])"
+                      :title="
+                        [
+                          tr(period(t)),
+                          tr(t.name),
+                          tr(t.task),
+                          tr(statuses[t.status]),
+                          tr(wait(t)),
+                        ].join(' · ')
+                      "
                       :style="bar(t)"
                       @click="open(t)"
                     >
-                      <i /><span class="truncate"
+                      <template v-if="en"
+                        ><span class="slotDates">{{ range(t) }}</span
+                        ><span class="slotState">{{
+                          tr(statuses[t.status])
+                        }}</span></template
+                      ><i v-if="!en" /><span v-if="!en" class="truncate"
                         >{{
                           tr(
                             statuses[t.status] +
@@ -1338,7 +1365,7 @@ function logsAll() {
                     >#{{ tr(l.seq) }}　{{ tr(l.code) }}　{{
                       tr(l.snapshot ? "V" + l.snapshot.rev : "")
                     }}</small
-                  >{{ tr(l.actor.name) }}　{{ tr(l.action) }}　<b>{{
+                  >{{ tr(l.actor.name) }}　{{ eventName(l.action) }}　<b>{{
                     tr(l.name)
                   }}</b
                   ><small v-if="l.diff"
@@ -1396,29 +1423,16 @@ function logsAll() {
                 }}<small
                   >{{ tr("最初约定") }}　{{ tr(period(selected.base)) }}</small
                 ><strong>{{ tr("生效") }}　{{ tr(period(selected)) }}</strong
-                ><small
-                  >{{ tr(en ? "Version V" : "生效版本 V")
-                  }}{{ tr(selected.rev) }} · {{ tr(en ? "" : "已改期") }}
-                  {{
-                    tr(
-                      history.filter(
-                        (l) =>
-                          l.action === "确认改期" &&
-                          !l.diff.startsWith("待排期"),
-                      ).length,
-                    )
-                  }}
-                  {{ tr(en ? " changes · " : "次　")
-                  }}{{
-                    tr(
-                      selected.base
-                        ? "开工偏移 " +
-                            delta(selected.a, selected.base.a) +
-                            " 天"
-                        : "",
-                    )
-                  }}</small
-                >
+                ><small>{{
+                  changeSummary(
+                    selected,
+                    history.filter(
+                      (l) =>
+                        l.action === "确认改期" && !l.diff.startsWith("待排期"),
+                    ).length,
+                    selected.base ? delta(selected.a, selected.base.a) : 0,
+                  )
+                }}</small>
               </div>
               <p>{{ field("note", selected.note) }}</p>
               <small
@@ -1513,12 +1527,12 @@ function logsAll() {
               #{{ tr(l.seq) }} · V{{ tr(l.snapshot?.rev) }}　{{
                 tr(l.actor.name)
               }}
-              · {{ tr(l.action)
+              · {{ eventName(l.action)
               }}<small
                 >{{ tr(l.time) }} · {{ tr(role(l.actor)) }}<br />{{
                   l.actor.email
                 }}
-                · 登录 {{ tr(l.actor.login) }}</small
+                {{ tr("· 登录") }} {{ tr(l.actor.login) }}</small
               >
               <p>{{ tr(l.diff) }}</p>
               {{ memo(l) }}
@@ -1540,22 +1554,26 @@ function logsAll() {
                   tr("原排期")
                 }}
                 {{ tr(period(selected)) }}</strong
-              >{{ tr("提交后由对方确认，确认前原排期继续生效。") }}
-              <small v-if="panel === '编辑信息'"
-                >{{
-                  tr(
-                    internal
-                      ? "项目名称和地址会同步到同项目的所有任务。"
-                      : "甲方可修改施工备注，其他资料请留言联系乙方。",
-                  )
-                }}{{
-                  tr(selected.pending ? "请先处理提案再完工或取消。" : "")
-                }}</small
-              >
+              >{{
+                en && !selected.a
+                  ? "The dates will apply once the other party approves."
+                  : tr("提交后由对方确认，确认前原排期继续生效。")
+              }}
             </div>
-            <template v-else>
+            <small v-if="panel === '编辑信息'"
+              >{{
+                tr(
+                  internal
+                    ? "项目名称和地址会同步到同项目的所有任务。"
+                    : "甲方可修改施工备注，其他资料请留言联系乙方。",
+                )
+              }}{{
+                tr(selected.pending ? "请先处理提案再完工或取消。" : "")
+              }}</small
+            >
+            <template v-if="panel !== '调整排期'">
               <label v-if="!selected && form.group == null"
-                >{{ tr("客户公司")
+                >{{ en ? "Client" : tr("客户公司")
                 }}<select v-model="form.c">
                   <option :value="-1">{{ tr("选择客户") }}</option>
                   <option v-for="(c, i) in companies" :value="i">

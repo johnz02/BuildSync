@@ -1,10 +1,12 @@
 import { ref, watchEffect } from "vue";
 const labels = {
+  "· 登录于": "· Signed in",
+  "· 登录": "· Signed in",
   施工排期: "Schedule",
-  变更确认: "Schedule requests",
+  变更确认: "Date changes",
   操作记录: "Activity log",
   消息中心: "Notifications",
-  任务导入: "Import jobs",
+  任务导入: "Import work orders",
   客户管理: "Clients",
   施工中: "In progress",
   已排期: "Scheduled",
@@ -21,7 +23,7 @@ const labels = {
   切换演示身份: "Switch demo profile",
   退出并前往登录: "Sign out",
   新增项目: "New project",
-  客户与成员: "Clients and members",
+  客户与成员: "Client access",
   客户公司名称: "Company name",
   创建公司: "Add company",
   成员邮箱: "Member email",
@@ -47,14 +49,14 @@ const labels = {
   待核对: "Awaiting review",
   查看项目: "View project",
   核对导入: "Review import",
-  "未来 3 天开工": "Starting in the next 3 days",
+  "未来 3 天开工": "Starting today or in the next 3 days",
   显示全部: "Show all",
   只看未读: "Unread only",
   全部已读: "Mark all as read",
   暂无消息: "No notifications",
   全部项目: "All projects",
   操作人: "User",
-  甲乙方: "Both parties",
+  甲乙方: "All roles",
   甲方: "Client",
   乙方: "Contractor",
   操作类型: "All actions",
@@ -63,8 +65,8 @@ const labels = {
   至: "to",
   重置: "Reset",
   "导出 CSV": "Export CSV",
-  "搜索项目、操作人或变更内容": "Search projects, people or changes",
-  搜全部日期: "· 项目、地址、工单 Search projects, addresses or orders",
+  "搜索项目、操作人或变更内容": "Project, user or change",
+  "搜全部日期 · 项目、地址、工单": "Project, site or work order",
   筛选: "Filter",
   全部状态: "All statuses",
   全部业务: "All trades",
@@ -72,7 +74,7 @@ const labels = {
   月历: "Month",
   列表: "List",
   全部提案: "All requests",
-  待我确认: "Awaiting my review",
+  待我确认: "For my review",
   有: "Unscheduled jobs",
   "项待排期，查看列表 →": "View list →",
   上一周: "Previous period",
@@ -115,7 +117,7 @@ const labels = {
   登录: "Sign in",
   当时的项目资料: "Project details at the time",
   "提交后由对方确认，确认前原排期继续生效。":
-    "Current dates remain in effect until the other party approves.",
+    "The current dates apply until the other party approves this request.",
   "项目名称和地址会同步到同项目的所有任务。":
     "The project name and address apply to all jobs on this project.",
   "甲方可修改施工备注，其他资料请留言联系乙方。":
@@ -123,8 +125,8 @@ const labels = {
   "请先处理提案再完工或取消。":
     "Resolve the request before completing or cancelling the job.",
   选择客户: "Select a client",
-  计划开工日期: "Planned start",
-  预计完工日期: "Expected finish",
+  计划开工日期: "Scheduled start date",
+  预计完工日期: "Estimated completion date",
   变更原因: "Reason for change",
   提交改期: "Submit request",
   保存: "Save",
@@ -132,7 +134,7 @@ const labels = {
   "本机演示环境，请使用测试邮箱和密码":
     "Local demo · Use a test email and password.",
   姓名: "Full name",
-  客户邀请码: "Client invitation code",
+  客户邀请码: "Invitation code",
   由乙方在客户管理生成: "Provided by the contractor",
   电子邮箱: "Email",
   密码: "Password",
@@ -160,8 +162,8 @@ const labels = {
   二期: "Stage 2",
   一期: "Stage 1",
   石膏板安装: "Plasterboard installation",
-  天花吊顶: "Ceiling installation",
-  隔墙施工: "Partition walls",
+  天花吊顶: "Ceiling lining",
+  隔墙施工: "Partition wall installation",
   "进场前请联系现场负责人，确认材料已到位。":
     "Contact the site supervisor before arrival to confirm materials are on site.",
   邮件解析: "Email import",
@@ -174,7 +176,7 @@ const labels = {
   请输入新的公司名称: "Enter a new company name",
   账号已存在或已邀请: "Account exists or invitation already sent",
   邀请成员: "Invite member",
-  模拟邀请已生成: "Demo invitation created",
+  模拟邀请已生成: "Invitation code created",
   新增任务: "New job",
   序号: "ID",
   "操作时间 AWST": "Time (AWST)",
@@ -192,7 +194,7 @@ const labels = {
   账户: "Account",
   导入施工任务: "Import job",
   "现场交接延后一天，请顺延进场。":
-    "Site handover delayed. Please move the start date back one day.",
+    "Site handover has been delayed. Please start one day later.",
   "材料到货时间调整。": "Material delivery rescheduled.",
   登录演示账户: "Demo sign-in",
   账号已停用: "Account disabled",
@@ -218,7 +220,8 @@ const labels = {
     "Resolve the request before completing or cancelling the job",
   请匹配客户公司: "Select a client company",
   工单重复: "Duplicate work order",
-  预计完工不能早于开工: "Finish date cannot be before start date",
+  预计完工不能早于开工:
+    "The completion date must be on or after the start date.",
   手动录入: "Manual entry",
   请修改开工或完工日期: "Change the start or finish date",
   提出改期: "Request date change",
@@ -288,6 +291,8 @@ export const monthLabel = (s) =>
 
 export function memo(l) {
   if (l.action === "项目留言") return l.memo;
+  if (["导入施工任务", "新增任务", "新增项目"].includes(l.action))
+    return tr(l.memo);
   return l.memo?.startsWith("Gyprock · 邮件解析模拟") ||
     [
       "现场交接延后一天，请顺延进场。",
@@ -318,4 +323,66 @@ export function field(k, v) {
   ].includes(v)
     ? tr(v)
     : v;
+}
+
+export function snapshot(job) {
+  if (!en.value || !job) return JSON.stringify(job);
+  const copy = { ...job };
+  for (const key of ["name", "task", "note", "source", "result"])
+    copy[key] = tr(job[key]);
+  if (job.pending)
+    copy.pending = {
+      ...job.pending,
+      name: tr(job.pending.name),
+      reason: tr(job.pending.reason),
+    };
+  return JSON.stringify(copy);
+}
+export function changeSummary(job, count, days) {
+  if (!en.value)
+    return (
+      "生效版本 V" +
+      job.rev +
+      " · 已改期 " +
+      count +
+      " 次" +
+      (job.base ? "　开工偏移 " + days + " 天" : "")
+    );
+  const change = count + " " + (count === 1 ? "change" : "changes");
+  const offset =
+    days === 0
+      ? "Start date unchanged"
+      : Math.abs(days) +
+        (Math.abs(days) === 1 ? " day" : " days") +
+        (days > 0 ? " later" : " earlier") +
+        " than originally scheduled";
+  return (
+    "Version " + job.rev + " · " + change + (job.base ? " · " + offset : "")
+  );
+}
+export function eventName(action) {
+  if (!en.value) return action;
+  return (
+    {
+      提出改期: "Date change requested",
+      确认改期: "Dates approved",
+      拒绝改期: "Request declined",
+      撤回改期: "Request withdrawn",
+      项目留言: "Message posted",
+      导入施工任务: "Work order imported",
+      新增项目: "Project created",
+      新增任务: "Job added",
+      更新项目信息: "Job details updated",
+      同步项目资料: "Project details synced",
+      登录: "Signed in",
+      退出登录: "Signed out",
+      注册: "Account created",
+      切换退出: "Switched profile",
+      创建公司: "Company added",
+      邀请成员: "Invitation created",
+      撤销邀请: "Invitation revoked",
+      停用成员: "Member disabled",
+      启用成员: "Member enabled",
+    }[action] || tr(action)
+  );
 }

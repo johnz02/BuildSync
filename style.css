@@ -424,7 +424,7 @@ i {
   background: #0c1f3b55;
   z-index: 10;
 }
-.shade:last-of-type {
+.shade.overlay {
   z-index: 30;
 }
 .drawer {
@@ -814,5 +814,100 @@ html[lang="en-AU"] .drawer h1 {
   html[lang="en-AU"] .role {
     padding-right: 3px;
     gap: 1px;
+  }
+}
+
+html[lang="en-AU"] .bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  height: 48px;
+  padding: 3px 5px;
+  line-height: 1.25;
+  container-type: inline-size;
+}
+.slotDates {
+  font-weight: 600;
+  white-space: nowrap;
+  font-size: clamp(10px, 11cqw, 12px);
+}
+.slotState {
+  font-size: 11px;
+}
+@container (max-width:100px) {
+  .slotDates {
+    white-space: normal;
+    max-width: 48px;
+  }
+  .slotState {
+    display: none;
+  }
+}
+html[lang="en-AU"] .line:not(.head) {
+  height: 94px;
+}
+html[lang="en-AU"] .project .truncate,
+html[lang="en-AU"] .project .truncate small,
+html[lang="en-AU"] .month button {
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+html[lang="en-AU"] .line .project {
+  padding-inline: 10px;
+  font-size: 13px;
+}
+html[lang="en-AU"] .line .project small {
+  font-size: 11px;
+}
+.requestLabel {
+  color: #985b0d;
+  font-weight: 600;
+}
+html[lang="en-AU"] .month button {
+  font-size: 11px;
+}
+html[lang="en-AU"] .drawer .flex,
+html[lang="en-AU"] .calendar,
+html[lang="en-AU"] .legend {
+  flex-wrap: wrap;
+}
+html[lang="en-AU"] .btn,
+html[lang="en-AU"] .primary {
+  height: auto;
+  min-height: 38px;
+  max-width: 100%;
+  white-space: normal;
+  padding-block: 6px;
+}
+html[lang="en-AU"] .item > * {
+  min-width: 0;
+  max-width: 100%;
+}
+html[lang="en-AU"] .toast {
+  width: max-content;
+  max-width: 90vw;
+}
+html[lang="en-AU"] .dropdown {
+  max-width: 90vw;
+}
+@media (max-width: 420px) {
+  html[lang="en-AU"] header {
+    height: auto;
+    min-height: 62px;
+    line-height: 1.25;
+  }
+  html[lang="en-AU"] .drawer {
+    padding: 15px;
+  }
+  html[lang="en-AU"] .drawer .tools button {
+    font-size: 12px;
+  }
+  html[lang="en-AU"] .item .project {
+    text-align: left;
+  }
+  html[lang="en-AU"] .log {
+    gap: 7px;
   }
 }
