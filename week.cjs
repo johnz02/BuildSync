@@ -24,7 +24,10 @@ const { chromium } = require("playwright"),
       const job = p.locator(".jobRow").filter({ hasText: "West End" });
       const status = job.locator(".directStatus");
       await status.selectOption("hold");
-      assert.equal(await status.inputValue(), "hold");
+      assert.equal(
+        await status.locator("option:checked").innerText(),
+        "On hold",
+      );
       await status.selectOption("active");
       if (width < 768) await p.locator(".menuToggle").first().click();
       await p.locator("aside>button").nth(2).click();

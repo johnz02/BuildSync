@@ -411,6 +411,7 @@ function signOut() {
   auth.value = { email: "", password: "", signup: false };
 }
 function intake(m) {
+  transition.value = "";
   quick.value = false;
   if (!admin.value) return;
   const found = m && existing(m);
@@ -658,6 +659,55 @@ function switchRole() {
   sessionStorage.setItem(key + ".login", String(me.value));
   go(visible.value[0]);
 }
+const transition = ref("");
+function choices(j) {
+  if (!admin.value || j.archived || j.accepted) return [];
+  if (j.request) return [["dates", L("Review dates", "处理改期")]];
+  if (!j.start) return [];
+  if (j.hold) return [["active", L("Resume job", "恢复任务")]];
+  if (j.stage === 5)
+    return [
+      ["approve", status.value[4]],
+      ["rework", L("Rework required", "需返工")],
+    ];
+  const out = [];
+  if (!j.delivery) out.push(["delivery", status.value[1]]);
+  else {
+    const i = j.stage;
+    if (!j.times[i].started)
+      out.push(["start", L("In progress", "施工中") + " · " + stages.value[i]]);
+    out.push([
+      "next",
+      i === 4
+        ? status.value[3]
+        : L("Next", "下一道") + " · " + stages.value[i + 1],
+    ]);
+  }
+  return [...out, ["hold", status.value[5]]];
+}
+function pick(j, e) {
+  const value = e.target.value;
+  e.target.value = "current";
+  if (!choices(j).some(([k]) => k === value)) return;
+  if (value === "hold" || value === "active") return toggleHold(j);
+  open(j, 0, true);
+  if (value !== "dates") transition.value = value;
+}
+function applyStatus(j) {
+  const k = transition.value;
+  if (!choices(j).some(([v]) => v === k))
+    return fail("Reopen the job.", "请重新打开工单。");
+  err.value = "";
+  if (k === "delivery") delivery(j);
+  if (k === "start") startStep(j);
+  if (k === "next") done(j);
+  if (k === "approve" || k === "rework") signoff(j, k === "approve");
+  if (!err.value) {
+    selected.value = "";
+    quick.value = false;
+    transition.value = "";
+  }
+}
 const quick = ref(false);
 function canDate(j) {
   return (
@@ -684,6 +734,7 @@ function toggleHold(j) {
   record(j, "hold", status.value[state(j)], [j.supervisor, ...j.crew]);
 }
 function open(j, t = 0, compact = false) {
+  transition.value = "";
   quick.value = compact === true;
   if (!j.id) return;
   if (j.archived) t = 2;
@@ -1409,32 +1460,23 @@ onUnmounted(() => clearInterval(timer));
                 >
                 <div>
                   <select
-                    v-if="!page && canHold(j)"
+                    v-if="!page && choices(j).length"
                     class="directStatus"
+                    :value="'current'"
                     :aria-label="L('Job status', '工单状态')"
-                    :value="j.hold ? 'hold' : 'active'"
-                    @change="toggleHold(j)"
+                    @change="pick(j, $event)"
                   >
-                    <option value="active">
-                      {{
-                        j.hold ? L("Resume job", "恢复任务") : status[state(j)]
-                      }}
+                    <option value="current" disabled>
+                      {{ status[state(j)] }}
                     </option>
-                    <option value="hold">{{ status[5] }}</option>
+                    <option
+                      v-for="[k, title] in choices(j)"
+                      :key="k"
+                      :value="k"
+                    >
+                      {{ title }}
+                    </option>
                   </select>
-                  <button
-                    v-else-if="
-                      !page &&
-                      admin &&
-                      j.stage === 5 &&
-                      !j.accepted &&
-                      !j.archived
-                    "
-                    class="pill warn"
-                    @click="open(j)"
-                  >
-                    {{ status[state(j)] }}
-                  </button>
                   <span
                     v-else
                     class="pill"
@@ -1729,7 +1771,55 @@ onUnmounted(() => clearInterval(timer));
                 j.archived
                   ? L("Restore job", "恢复工单")
                   : L("Archive job", "归档工单")
-              }}</button><template v-if="page === 3">
+              }}
+            </button>
+            <div v-if="transition" class="statusForm">
+              <b
+                >{{ status[state(j)] }} →
+                {{ choices(j).find(([v]) => v === transition)?.[1] }}</b
+              >
+              <label v-if="transition === 'delivery'"
+                >{{
+                  L(
+                    "Materials due on site · locks dates",
+                    "材料到场时间 · 将锁定排期",
+                  )
+                }}<input type="datetime-local" v-model="draft.delivery"
+              /></label>
+              <label v-else-if="transition === 'rework'"
+                >{{
+                  L(
+                    "Reopen sanding · reason required",
+                    "重新打开打磨工序 · 必填原因",
+                  )
+                }}<textarea v-model="draft.reason" />
+              </label>
+              <p v-else-if="transition === 'approve'">
+                {{
+                  L(
+                    "Release this job for invoicing and payroll review.",
+                    "验收后将进入开票和工资审核流程。",
+                  )
+                }}
+              </p>
+              <p v-else>
+                {{
+                  transition === "next"
+                    ? L("Record completion for", "确认完成")
+                    : L("Record start for", "确认开工")
+                }}
+                {{ stages[j.stage] }} · {{ who(j.crew[j.stage]) }} ·
+                {{ date(stamp()) }}
+              </p>
+              <div class="tools">
+                <button class="btn" @click="selected = ''">
+                  {{ L("Cancel", "取消") }}</button
+                ><button class="primary" @click="applyStatus(j)">
+                  {{ L("Confirm status", "确认状态") }}
+                </button>
+              </div>
+            </div>
+            <template v-else-if="page === 3">
               <p>
                 {{ L("Bill to", "收票客户") }} ·
                 {{ j.invoice?.billTo || clientName(j) }}
@@ -2262,6 +2352,12 @@ onUnmounted(() => clearInterval(timer));
   max-height: 90dvh;
   border-radius: 16px;
   overflow: auto;
+}
+.statusForm {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+  font-size: 14px;
 }
 .gy .directStatus {
   color: #2457a7;
