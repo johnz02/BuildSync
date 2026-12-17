@@ -21,11 +21,40 @@ const { chromium } = require("playwright"),
       const click = (name) =>
           p.getByRole("button", { name, exact: true }).first().click(),
         row = (name) => p.locator(".wkRow").filter({ hasText: name });
+      const job = p.locator(".jobRow").filter({ hasText: "West End" });
+      const status = job.locator(".directStatus");
+      await status.selectOption("hold");
+      assert.equal(await status.inputValue(), "hold");
+      await status.selectOption("active");
+      if (width < 768) await p.locator(".menuToggle").first().click();
+      await p.locator("aside>button").nth(2).click();
+      await p.locator("div.log").first().click();
+      assert.equal(await p.locator(".drawer").count(), 0);
+      if (width < 768) await p.locator(".menuToggle").first().click();
+      await p.locator("aside>button").first().click();
       await click("Week");
-      assert.equal(await row("Lakeside").locator(".wkSlot").count(), 5);
-      assert.equal(await row("Riverside").locator(".wkSlot").count(), 2);
+      assert.equal(
+        await row("Lakeside")
+          .locator(".wkSlot")
+          .first()
+          .getAttribute("data-days"),
+        "5",
+      );
+      assert.equal(
+        await row("Riverside")
+          .locator(".wkSlot")
+          .first()
+          .getAttribute("data-days"),
+        "2",
+      );
       await click("Next week");
-      assert.equal(await row("Riverside").locator(".wkSlot").count(), 3);
+      assert.equal(
+        await row("Riverside")
+          .locator(".wkSlot")
+          .first()
+          .getAttribute("data-days"),
+        "3",
+      );
       await click("Today");
       assert(
         await p.evaluate(
@@ -34,20 +63,40 @@ const { chromium } = require("playwright"),
       );
       await p.screenshot({ path: "week" + width + ".png" });
       await row("Lakeside").locator(".wkSlot").first().click();
-      assert.equal(await p.locator(".drawer .step").count(), 5);
+      assert.equal(await p.locator(".drawer .step").count(), 0);
+      assert.equal(
+        await p.locator(".wkSlot").filter({ hasText: "Joint setting" }).count(),
+        0,
+      );
       await p.locator(".drawer h2 button").click();
       await p.locator("header select").selectOption("2");
       await click("Week");
-      await row("West End").locator(".wkName button").first().click();
+      await row("West End").locator(".wkName").first().click();
       await p.locator(".drawer input[type=date]").first().fill("2026-12-31");
       assert.equal(
         await p.locator(".drawer input[type=date]").last().inputValue(),
         "2027-01-04",
       );
       await p.locator(".drawer h2 button").click();
+      await click("List");
+      await job.locator(".dateLink").click();
+      await p.locator(".compact input[type=date]").first().fill("2026-12-31");
+      await p.locator(".compact textarea").fill("Site access");
+      await click("Request change");
+      assert.equal(await p.locator(".drawer").count(), 0);
+      await p.locator("header select").selectOption("0");
+      await job.locator(".finishLink").click();
+      await click("Approve dates");
+      assert.match(await job.innerText(), /04\/01\/2027/);
       await p.locator("header select").selectOption("5");
       await click("Week");
-      assert.equal(await row("Lakeside").locator(".wkSlot").count(), 2);
+      assert.equal(
+        await row("Lakeside")
+          .locator(".wkSlot")
+          .first()
+          .getAttribute("data-days"),
+        "2",
+      );
       assert.deepEqual(errors, []);
       console.log("PASS week", width);
       await p.close();

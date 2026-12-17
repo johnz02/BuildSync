@@ -1,7 +1,8 @@
 <script setup>
 import { computed, ref } from "vue";
-import { ChevronLeft, ChevronRight } from "lucide-vue-next";
+import { ChevronLeft, ChevronRight, Pencil, Eye } from "lucide-vue-next";
 import { en } from "./locale";
+import Building from "./Building.vue";
 const p = defineProps([
   "rows",
   "today",
@@ -9,315 +10,295 @@ const p = defineProps([
   "date",
   "worker",
   "visible",
-  "stages",
-  "who",
   "open",
-  "progress",
   "clientName",
+  "status",
+  "state",
 ]);
 const L = (a, b) => (en.value ? a : b);
-const focus = ref(p.today);
+const offset = ref(0);
 const dates = computed(() => {
   const start = p.day(
-    focus.value,
-    -((new Date(focus.value).getUTCDay() + 6) % 7),
+    p.today,
+    offset.value * 7 - ((new Date(p.today).getUTCDay() + 6) % 7),
   );
   return Array.from({ length: 7 }, (_, i) => p.day(start, i));
 });
-function slots(j, d) {
-  return j.crew.flatMap((id, i) => {
-    if (!p.visible(j, i) || !j.start) return [];
-    const t = j.times[i];
-    if (
-      (t ? t.at.slice(0, 10) : p.day(j.start, i)) !== d ||
-      (!t && d > j.finish)
-    )
-      return [];
-    return [{ i, id, t }];
-  });
-}
-const groups = computed(() => {
-  const active = [],
-    other = [];
-  for (const j of p.rows) {
-    const cells = dates.value.map((d) => ({
-      d,
-      list: slots(j, d),
-      span: !p.worker && !!j.start && j.start <= d && d <= j.finish,
-      delivery: !p.worker && j.delivery?.startsWith(d),
-    }));
-    if (cells.some((c) => c.span || c.list.length || c.delivery))
-      active.push({ j, cells });
-    else
-      other.push({
-        j,
-        start: p.worker
-          ? j.times.find((_, i) => p.visible(j, i))?.at.slice(0, 10)
-          : j.start,
-      });
-  }
-  return { active, other };
-});
+const short = (d) => p.date(d).slice(0, 5);
+const jobs = computed(() =>
+  p.rows.flatMap((j) => {
+    const visits = p.worker
+      ? j.times.filter((t, i) => p.visible(j, i)).map((t) => t.at.slice(0, 10))
+      : [];
+    const bars = [];
+    dates.value.forEach((d, i) => {
+      if (
+        p.worker
+          ? !visits.includes(d)
+          : !(j.start && j.start <= d && d <= j.finish)
+      )
+        return;
+      const last = bars.at(-1);
+      if (last && last.end === i) last.end++;
+      else bars.push({ start: i, end: i + 1 });
+    });
+    return bars.length ? [{ j, bars }] : [];
+  }),
+);
+const range = (j, b) =>
+  [
+    p.worker ? dates.value[b.start] : j.start,
+    p.worker ? dates.value[b.end - 1] : j.finish,
+  ]
+    .map(short)
+    .filter((d, i, a) => !i || d !== a[0])
+    .join(" – ");
+const label = (j) =>
+  !p.worker && j.request
+    ? L("Pending", "待确认")
+    : p.worker
+      ? L("Assigned", "已指派")
+      : p.status[p.state(j)];
 </script>
 <template>
-  <article class="wk">
-    <div class="wkNav">
+  <article class="timelineBoard">
+    <div class="navWeek">
       <button
         class="btn"
         :aria-label="L('Previous week', '上一周')"
-        @click="focus = day(focus, -7)"
+        @click="offset--"
       >
         <ChevronLeft />
       </button>
-      <b>{{ date(dates[0]).slice(0, 5) }} – {{ date(dates[6]) }}</b>
+      <b>{{ short(dates[0]) }} – {{ date(dates[6]) }}</b>
       <button
         class="btn"
         :aria-label="L('Next week', '下一周')"
-        @click="focus = day(focus, 7)"
+        @click="offset++"
       >
         <ChevronRight />
       </button>
-      <button class="btn" @click="focus = today">
-        {{ L("Today", "今天") }}
-      </button>
-      <small>{{
-        L("Default · 5 calendar days per job", "默认工期 · 每个项目 5 个自然日")
-      }}</small>
+      <button class="btn" @click="offset = 0">{{ L("Today", "今天") }}</button>
     </div>
-    <div class="wkRow wkHeading">
-      <strong>{{ L("Job / Progress", "项目 / 进度") }}</strong>
-      <div class="wkGrid">
-        <span v-for="(d, i) in dates" :class="{ current: d === today }"
-          >{{
+    <div class="wkRow heading">
+      <strong>{{ L("Job / Client", "项目 / 客户") }}</strong>
+      <div class="track">
+        <div v-for="(d, i) in dates" :class="{ now: d === today }">
+          {{
             L(
               ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
               ["一", "二", "三", "四", "五", "六", "日"],
             )[i]
-          }}<b>{{ d.slice(8) }}</b></span
-        >
-      </div>
-    </div>
-    <div v-for="{ j, cells } in groups.active" :key="j.id" class="wkRow">
-      <div class="wkName">
-        <button @click="open(j)">{{ j.name }}</button>
-        <small>{{ worker ? j.id : clientName(j) }} · {{ progress(j) }}</small>
-        <button
-          v-if="!worker"
-          class="wkDates"
-          @click="open(j, j.changes || j.request ? 2 : 0)"
-        >
-          <i
-            v-if="j.request || j.changes"
-            :class="['mark', { amber: j.request }]"
-          ></i
-          >{{ date(j.start).slice(0, 5) }} – {{ date(j.finish).slice(0, 5) }} ·
-          {{ (Date.parse(j.finish) - Date.parse(j.start)) / 86400000 + 1
-          }}{{ L("d", "天") }}
-        </button>
-      </div>
-      <div class="wkGrid">
-        <div v-for="c in cells" :key="c.d" :class="{ current: c.d === today }">
-          <button
-            v-if="c.span || c.list.length || c.delivery"
-            class="wkSlot"
-            :class="{
-              past: c.list.length && c.list.every((x) => x.t?.done),
-              held: j.hold || j.request,
-              left: c.d === j.start || worker || !c.span,
-              right: c.d === j.finish || worker || !c.span,
-            }"
-            @click="open(j, 1)"
-            :title="
-              date(c.d) +
-              ' · ' +
-              j.name +
-              ' · ' +
-              c.list.map((x) => stages[x.i] + ' ' + who(x.id)).join(', ')
-            "
-          >
-            <small v-if="c.delivery"
-              >{{ L("Delivery", "送料") }} {{ j.delivery.slice(11) }}</small
-            >
-            <template v-for="x in c.list"
-              ><b
-                >{{ x.t?.done ? "✓ " : "" }}{{ x.i + 1
-                }}<span> · {{ stages[x.i] }}</span></b
-              ><small>{{ x.t?.at.slice(11) || "08:00*" }}</small></template
-            >
-            <small v-if="!c.list.length && !c.delivery">—</small>
-          </button>
+          }}<b>{{ d.slice(-2) }}</b>
         </div>
       </div>
+      <strong>{{ L("Action", "操作") }}</strong>
     </div>
-    <p v-if="!groups.active.length" class="p-5">
-      {{ L("No work this week", "本周暂无安排") }}
-    </p>
-    <div class="wkFoot">
-      <small
-        >{{
-          L(
-            "1 Framing · 2 Fixing · 3 Setting · 4 Corners · 5 Sanding",
-            "1 龙骨 · 2 钉板 · 3 抹灰 · 4 护角 · 5 打磨",
-          )
-        }}　{{ L("* Provisional · AWST", "* 暂定 · 珀斯时间") }}</small
-      >
-      <details v-if="groups.other.length">
-        <summary>
-          {{ L("Other weeks / Unscheduled", "其他周 / 未排期") }} ({{
-            groups.other.length
-          }})
-        </summary>
-        <button
-          v-for="{ j, start } in groups.other"
-          class="btn"
-          @click="start ? (focus = start) : open(j)"
+    <div v-for="{ j, bars } in jobs" :key="j.id" class="wkRow">
+      <button class="wkName" @click="open(j)">
+        <Building :i="Number(j.id.slice(-2))" /><span
+          >{{ j.name
+          }}<small
+            >{{ worker ? j.id : clientName(j)
+            }}<span class="shortInfo" v-if="bars[0].end - bars[0].start < 3">
+              · {{ label(j) }} · {{ range(j, bars[0]) }}</span
+            ></small
+          ></span
         >
-          {{ j.name }} · {{ start ? date(start) : L("Unscheduled", "未排期") }}
+      </button>
+      <div class="track">
+        <div
+          v-for="(d, i) in dates"
+          :style="{ gridColumn: i + 1 }"
+          :class="{ now: d === today }"
+        ></div>
+        <button
+          v-for="b in bars"
+          class="wkSlot"
+          :class="[
+            j.request || j.hold
+              ? 's2'
+              : j.accepted
+                ? 's3'
+                : j.stage
+                  ? 's1'
+                  : 's0',
+            { narrow: b.end - b.start < 3 },
+          ]"
+          :style="{ gridColumn: b.start + 1 + ' / span ' + (b.end - b.start) }"
+          :data-days="b.end - b.start"
+          :aria-label="j.name + ' · ' + label(j) + ' · ' + range(j, b)"
+          :title="j.name + ' · ' + label(j) + ' · ' + range(j, b)"
+          @click="open(j)"
+        >
+          <span>{{ range(j, b) }}</span><b>{{ label(j) }}</b>
         </button>
-      </details>
+      </div>
+      <button
+        class="btn wkAction"
+        :aria-label="L('Open job', '查看项目')"
+        @click="open(j)"
+      >
+        <Eye v-if="j.accepted || j.archived || worker" /><Pencil v-else />
+      </button>
     </div>
+    <p v-if="!jobs.length" class="p-5">
+      {{ L("No jobs this week", "本周暂无项目") }}
+    </p>
   </article>
 </template>
 <style scoped>
-.wk {
+.timelineBoard {
   font-size: 13px;
-  overflow-wrap: anywhere;
 }
-.wkNav,
-.wkFoot {
-  padding: 16px;
-}
-.wkNav {
+.navWeek {
+  padding: 15px;
   display: flex;
-  gap: 10px;
   align-items: center;
-  flex-wrap: wrap;
-}
-.wkNav small {
-  margin-left: auto;
+  gap: 12px;
 }
 .wkRow {
   display: grid;
-  grid-template-columns: 22% minmax(0, 1fr);
-  align-items: stretch;
-  border-block-end: 1px solid #e5ebf5;
+  grid-template-columns: 23% minmax(0, 1fr) 76px;
+  align-items: center;
+  border-top: 1px solid #e3eaf5;
+  min-height: 78px;
 }
-.wkHeading {
-  background: #f5f8fd;
-  color: #526680;
+.heading {
+  background: #f7f9fd;
+  color: #576b88;
+  min-height: 60px;
 }
-.wkHeading strong,
-.wkName {
-  padding: 14px;
-}
-.wkGrid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+.heading strong {
   text-align: center;
 }
-.wkGrid > span,
-.wkGrid > div {
-  padding: 10px 0;
-  box-shadow: inset 1px 0 #e8eef7;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.wkGrid .current {
-  background: #edf3ff;
-  color: #205bdb;
-}
-.wkName button {
+.heading strong:first-child {
   text-align: left;
+  padding-left: 20px;
+}
+.track {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: 1fr;
+  align-self: stretch;
+}
+.track > div {
+  grid-row: 1;
+  text-align: center;
+  align-content: center;
+  border-left: 1px solid #e8eef6;
+}
+.track > div:last-of-type {
+  border-right: 1px solid #e8eef6;
+}
+.track .now {
+  background: #eff5ff;
+  color: #235ed8;
+}
+.track b,
+.wkName small {
+  display: block;
+}
+.wkName {
+  padding: 12px;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
   font-weight: 600;
-  display: block;
+  overflow-wrap: anywhere;
 }
-.wkName .wkDates,
-.wk small {
-  font-size: 12px;
+.wkName small {
+  color: #69809f;
   font-weight: 400;
-  display: block;
-  color: #647998;
+  margin-top: 3px;
 }
-.wkName .wkDates {
-  color: #2458ac;
-}
-.wkGrid .wkSlot {
-  display: block;
-  text-align: left;
-  padding: 6px;
-  flex: 1;
-  background: #e3edff;
-  color: #254e9b;
-  box-shadow: inset 1px 0 #ffffff85;
+.wkSlot {
+  grid-row: 1;
+  align-self: center;
+  z-index: 1;
+  margin: 3px;
+  background: var(--bg);
+  color: var(--txt);
+  border-radius: 8px;
+  border-left: 3px solid var(--dot);
+  min-height: 42px;
   font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 6px 10px;
+  min-width: 0;
+  overflow: hidden;
 }
+.wkSlot span,
 .wkSlot b {
-  display: block;
-}
-.wkSlot small {
-  color: inherit;
-  font-size: 11px;
-}
-.wkGrid .past {
-  background: #dff4ef;
-  color: #146456;
-}
-.wkGrid .held {
-  background: #fff1d9;
-  color: #895416;
-}
-.wkGrid .left {
-  border-radius: 9px 0 0 9px;
-}
-.wkGrid .right {
-  border-top-right-radius: 9px;
-  border-bottom-right-radius: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .wkSlot:hover {
-  outline: 2px solid #4274dc;
+  outline: 1px solid var(--dot);
 }
-.wkFoot summary {
-  cursor: pointer;
-  margin: 12px 0;
+.wkAction {
+  justify-self: center;
+  padding: 8px;
 }
-.wkFoot button {
-  margin: 3px;
-  white-space: normal;
-}
-@media (max-width: 900px) {
+@media (max-width: 850px) {
   .wkRow {
-    grid-template-columns: 1fr;
-  }
-  .wkHeading strong,
-  .wkSlot b span {
-    display: none;
+    grid-template-columns: 1fr 48px;
+    padding-bottom: 8px;
   }
   .wkName {
-    padding: 9px 10px 0;
+    grid-column: 1;
+    grid-row: 1;
   }
-  .wkGrid .wkSlot {
-    text-align: center;
-    padding: 5px 0;
+  .track {
+    grid-column: 1/-1;
+    grid-row: 2;
+    min-height: 50px;
   }
-  .wkNav {
+  .wkAction {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .heading strong {
+    display: none;
+  }
+  .heading {
+    padding: 0;
+    min-height: 0;
+  }
+  .navWeek {
     padding: 10px;
     gap: 5px;
     justify-content: space-between;
   }
-  .wkNav .btn {
+  .navWeek .btn {
     padding: 6px;
   }
-  .wkNav small {
-    margin: 0;
+  .wkSlot {
+    font-size: 11px;
+    padding: 4px;
+    justify-content: center;
   }
-  .wkSlot small {
-    font-size: 10px;
+  .wkSlot.narrow span,
+  .wkSlot.narrow b {
+    display: none;
   }
-  .wkHeading {
-    position: sticky;
-    top: 0;
-    z-index: 1;
+}
+@media (max-width: 850px) {
+  .wkSlot.narrow::after {
+    content: "";
+    background: var(--dot);
+    height: 7px;
+    width: 7px;
+    border-radius: 50%;
   }
+}
+@media (min-width: 851px) {
+  .shortInfo { display: none; }
 }
 </style>

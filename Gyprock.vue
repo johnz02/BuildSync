@@ -411,6 +411,7 @@ function signOut() {
   auth.value = { email: "", password: "", signup: false };
 }
 function intake(m) {
+  quick.value = false;
   if (!admin.value) return;
   const found = m && existing(m);
   if (found) return open(found);
@@ -548,7 +549,7 @@ const state = (j) =>
         ? 3
         : j.hold
           ? 5
-          : j.stage
+          : j.stage || j.times[0]?.started
             ? 2
             : j.delivery
               ? 1
@@ -657,7 +658,33 @@ function switchRole() {
   sessionStorage.setItem(key + ".login", String(me.value));
   go(visible.value[0]);
 }
-function open(j, t = 0) {
+const quick = ref(false);
+function canDate(j) {
+  return (
+    !j.archived &&
+    !j.delivery &&
+    !j.accepted &&
+    !j.hold &&
+    (supervisor.value || (admin.value && !!j.request))
+  );
+}
+function canHold(j) {
+  return (
+    admin.value &&
+    !j.archived &&
+    !!j.start &&
+    !j.request &&
+    j.stage < 5 &&
+    !j.accepted
+  );
+}
+function toggleHold(j) {
+  if (!canHold(j)) return;
+  j.hold = !j.hold;
+  record(j, "hold", status.value[state(j)], [j.supervisor, ...j.crew]);
+}
+function open(j, t = 0, compact = false) {
+  quick.value = compact === true;
   if (!j.id) return;
   if (j.archived) t = 2;
   else if (worker.value) t = 1;
@@ -694,7 +721,13 @@ function notify(l) {
 function fail(a, b) {
   err.value = L(a, b);
 }
+function finishChange(j) {
+  if (!quick.value) return open(j);
+  selected.value = "";
+  quick.value = false;
+}
 function change(j, action) {
+  if (j.archived) return;
   const d = draft.value,
     r = j.request;
   if (
@@ -709,7 +742,7 @@ function change(j, action) {
   if (action === "withdraw" && r?.by === me.value) {
     j.request = null;
     record(j, action, range(r), [admin.value ? j.supervisor : 0]);
-    return open(j);
+    return finishChange(j);
   }
   if (action === "approve" && r && r.by !== me.value) {
     const old = range(j);
@@ -720,13 +753,13 @@ function change(j, action) {
 
     j.request = null;
     record(j, action, old + " → " + range(j), [r.by]);
-    return open(j);
+    return finishChange(j);
   }
   if (!d.reason.trim()) return fail("Enter a reason.", "请填写原因。");
   if (action === "reject" && r && r.by !== me.value) {
     j.request = null;
     record(j, action, range(r) + " · " + d.reason, [r.by]);
-    return open(j);
+    return finishChange(j);
   }
   if (
     !d.start ||
@@ -752,7 +785,7 @@ function change(j, action) {
     record(j, action, range(r || j) + " → " + range(d) + " · " + d.reason, [
       admin.value ? j.supervisor : 0,
     ]);
-    open(j);
+    finishChange(j);
   }
 }
 function delivery(j) {
@@ -1256,6 +1289,8 @@ onUnmounted(() => clearInterval(timer));
             <component
               :is="viewMode === 'week' ? WeekBoard : MonthBoard"
               :client-name="clientName"
+              :status="status"
+              :state="state"
               v-if="viewMode !== 'list' && !page"
               :rows="rows"
               :today="today"
@@ -1303,17 +1338,44 @@ onUnmounted(() => clearInterval(timer));
                       L("Start date", "开工日期")
                     }}</small><button
                       class="dateLink"
-                      @click="open(j, j.request || j.changes ? 2 : 0)"
+                      :title="
+                        canDate(j)
+                          ? L('Review dates', '调整日期')
+                          : j.delivery
+                            ? L(
+                                'Dates locked after delivery booking',
+                                '送料已登记，日期已锁定',
+                              )
+                            : L(
+                                'Supervisor requests date changes',
+                                '由主管发起改期',
+                              )
+                      "
+                      :disabled="!canDate(j) && !j.changes"
+                      @click="canDate(j) ? open(j, 0, true) : open(j, 2)"
                     >
                       <i
                         v-if="j.request || j.changes"
                         :class="['mark', { amber: j.request }]"
                       ></i
-                      >{{ date(j.start) }}</button
-                    ><small
-                      >{{ L("Est. finish", "预计完工") }}
-                      {{ date(j.finish) }}</small
+                      >{{
+                        j.start ? date(j.start) : L("Set dates", "设置日期")
+                      }}
+                    </button>
+                    <button
+                      class="finishLink"
+                      :disabled="!canDate(j)"
+                      @click="open(j, 0, true)"
                     >
+                      {{ L("Est. finish", "预计完工") }}
+                      {{ date(j.finish) }}</button
+                    ><button
+                      class="historyLink"
+                      v-if="j.changes && canDate(j)"
+                      @click="open(j, 2)"
+                    >
+                      {{ L("History", "历史") }}
+                    </button>
                   </div>
                   <div>
                     <small class="mob">{{
@@ -1346,7 +1408,35 @@ onUnmounted(() => clearInterval(timer));
                   <div>{{ date(stamp(j.due)) }}</div></template
                 >
                 <div>
+                  <select
+                    v-if="!page && canHold(j)"
+                    class="directStatus"
+                    :aria-label="L('Job status', '工单状态')"
+                    :value="j.hold ? 'hold' : 'active'"
+                    @change="toggleHold(j)"
+                  >
+                    <option value="active">
+                      {{
+                        j.hold ? L("Resume job", "恢复任务") : status[state(j)]
+                      }}
+                    </option>
+                    <option value="hold">{{ status[5] }}</option>
+                  </select>
+                  <button
+                    v-else-if="
+                      !page &&
+                      admin &&
+                      j.stage === 5 &&
+                      !j.accepted &&
+                      !j.archived
+                    "
+                    class="pill warn"
+                    @click="open(j)"
+                  >
+                    {{ status[state(j)] }}
+                  </button>
                   <span
+                    v-else
                     class="pill"
                     :class="{
                       green: j.accepted,
@@ -1545,10 +1635,11 @@ onUnmounted(() => clearInterval(timer));
             >
               {{ L("Mark all as read", "全部已读") }}
             </button>
-            <button
+            <component
+              :is="page === 1 ? 'button' : 'div'"
               class="log"
               v-for="l in page === 1 ? notices : logRows"
-              @click="notify(l)"
+              v-on="page === 1 ? { click: () => notify(l) } : {}"
             >
               <span class="avatar">{{ (l.actor || who(l.by))[0] }}</span>
               <div>
@@ -1557,14 +1648,20 @@ onUnmounted(() => clearInterval(timer));
                 }}<small>{{ l.actor || who(l.by) }} · {{ l.text }}</small>
               </div>
               <small>{{ date(l.time) }}</small>
-            </button>
+            </component>
             <p class="p-6" v-if="!(page === 1 ? notices : logRows).length">
               {{ L("Nothing here yet", "暂无记录") }}
             </p>
           </article>
         </section>
       </main>
-      <div v-if="selected" class="shade overlay" @click.self="selected = ''">
+      <div
+        v-if="selected"
+        class="shade overlay"
+        :class="{ compact: quick }"
+        @keydown.esc="selected = ''"
+        @click.self="selected = ''"
+      >
         <div class="drawer">
           <h2>
             {{ current?.name || L("New job", "新建工单")
@@ -1624,7 +1721,7 @@ onUnmounted(() => clearInterval(timer));
               {{ clientName(j) }} · {{ who(j.supervisor) }}
             </p>
             <button
-              v-if="admin && !j.delivery && !j.request"
+              v-if="!quick && admin && !j.delivery && !j.request"
               class="btn"
               @click="archiveJob(j)"
             >
@@ -1690,7 +1787,7 @@ onUnmounted(() => clearInterval(timer));
               }}</small>
             </template>
             <template v-else>
-              <div v-if="!worker && !j.archived" class="tools mt-4">
+              <div v-if="!quick && !worker && !j.archived" class="tools mt-4">
                 <button
                   v-for="(s, i) in [
                     L('Schedule', '排期'),
@@ -1708,7 +1805,7 @@ onUnmounted(() => clearInterval(timer));
                 </button>
               </div>
               <template v-if="tab === 0 && !worker">
-                <div class="box">
+                <div v-if="!quick" class="box">
                   {{ status[state(j)] }} · {{ L("Original start", "最初开工") }}
                   {{ date(j.original)
                   }}<strong>{{ date(j.start) }} – {{ date(j.finish) }}</strong
@@ -1789,7 +1886,12 @@ onUnmounted(() => clearInterval(timer));
                 >
                 <div
                   v-if="
-                    admin && j.start && !j.delivery && !j.request && !j.hold
+                    !quick &&
+                    admin &&
+                    j.start &&
+                    !j.delivery &&
+                    !j.request &&
+                    !j.hold
                   "
                 >
                   <label
@@ -1809,15 +1911,9 @@ onUnmounted(() => clearInterval(timer));
                   {{ date(j.delivery) }}
                 </p>
                 <button
-                  v-if="admin && j.start && !j.request && j.stage < 5"
+                  v-if="!quick && canHold(j)"
                   class="btn my-3"
-                  @click="
-                    j.hold = !j.hold;
-                    record(j, 'hold', status[state(j)], [
-                      j.supervisor,
-                      ...j.crew,
-                    ]);
-                  "
+                  @click="toggleHold(j)"
                 >
                   {{
                     j.hold
@@ -1840,7 +1936,7 @@ onUnmounted(() => clearInterval(timer));
                     </button>
                   </div>
                 </div>
-                <template v-if="!j.delivery">
+                <template v-if="!quick && !j.delivery">
                   <textarea
                     v-model="draft.note"
                     :placeholder="
@@ -2006,7 +2102,7 @@ onUnmounted(() => clearInterval(timer));
                   >{{ l.text }}
                 </div></template
               >
-              <template v-if="!worker"
+              <template v-if="!quick && !worker"
                 ><div class="contact" v-for="id in [j.supervisor, 0]">
                   <b>{{ roles[id] }} · {{ who(id) }}</b
                   ><a :href="'mailto:' + db.staff[id].email"
@@ -2154,6 +2250,53 @@ onUnmounted(() => clearInterval(timer));
   padding: 4px;
   height: auto;
   min-height: 36px;
+}
+.gy .compact {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+}
+.gy .compact .drawer {
+  margin: 0;
+  height: auto;
+  max-height: 90dvh;
+  border-radius: 16px;
+  overflow: auto;
+}
+.gy .directStatus {
+  color: #2457a7;
+  background: #eef4ff;
+  border: 0;
+  cursor: pointer;
+  padding: 7px 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.gy .dateLink:enabled,
+.historyLink {
+  color: #235fc4;
+}
+.gy .finishLink,
+.historyLink {
+  font-size: 12px;
+  display: block;
+  text-align: left;
+  margin-top: 4px;
+}
+.gy .finishLink {
+  color: #637896;
+}
+.gy .dateLink:disabled,
+.gy .finishLink:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.gy .dateLink:enabled:hover,
+.finishLink:enabled:hover {
+  text-decoration: underline;
+}
+.gy div.log {
+  cursor: default;
 }
 .dateLink {
   font-weight: 600;
