@@ -38,6 +38,7 @@ import {
   Menu,
   PenLine,
 } from "lucide-vue-next";
+import Directory from "./Directory.vue";
 import Building from "./Building.vue";
 const base = ["Apex Homes", "Summit Living", "Westline Build"],
   names = ["陈昊", "林悦", "周宁", "张敏"],
@@ -49,6 +50,7 @@ const base = ["Apex Homes", "Summit Living", "Westline Build"],
     "消息中心",
     "任务导入",
     "客户管理",
+    "工种管理",
   ];
 const day = 86400000,
   iso = (n) => new Date(n).toISOString().slice(0, 10),
@@ -177,8 +179,6 @@ const companies = state.value.companies,
   inbox = ref(null),
   invite = ref(""),
   org = ref(0),
-  newOrg = ref(""),
-  newCat = ref(""),
   audit = ref({}),
   only = ref(false);
 const monthStart = computed(
@@ -199,6 +199,7 @@ function move(n) {
   }
 }
 function view(v) {
+  if (v !== 2) archiveView.value = false;
   list.value = v === 2;
   month.value = v === 1;
 }
@@ -229,24 +230,29 @@ function read(l) {
 }
 function jump(l) {
   read(l);
-  open(scope.value.find((t) => t.id === l.id));
+  open(allJobs.value.find((t) => t.id === l.id));
   tab.value = l.action === "项目留言" ? 1 : 0;
 }
 function post() {
+  if (selected.value?.archived) return;
   if (!body.value.trim()) return;
   log(selected.value, "项目留言", "", body.value.trim());
   body.value = "";
   toast("留言已发送");
 }
-function addOrg() {
-  let n = newOrg.value.trim();
-  if (!n || companies.includes(n)) return toast("请输入新的公司名称");
-  companies.push(n);
-  org.value = companies.length - 1;
-  newOrg.value = "";
-  log(null, "创建公司", n);
-}
+const tradeIndex = ref(0);
+watch(org, () => (invite.value = ""));
+const clients = computed(() =>
+  companies
+    .map((name, id) => ({ name, id }))
+    .filter((c) => c.name && !state.value.retired?.client[c.id]),
+);
+const trades = computed(() =>
+  state.value.cats.filter((n, i) => n && !state.value.retired?.trade[i]),
+);
 function send() {
+  if (!clients.value.some((c) => c.id === org.value)) return;
+
   let email = invite.value.toLowerCase().trim();
   if (
     [...state.value.users, ...people, ...state.value.invites].some(
@@ -262,11 +268,6 @@ function send() {
   log(null, "邀请成员", companies[org.value] + " · " + email);
   invite.value = "";
   toast("模拟邀请已生成");
-}
-function category() {
-  let s = newCat.value.trim();
-  if (s && !state.value.cats.includes(s)) state.value.cats.push(s);
-  newCat.value = "";
 }
 function duplicate(m) {
   return state.value.tasks.find((t) => t.code === m.code);
@@ -395,7 +396,8 @@ const dates = computed(() =>
   ),
   first = computed(() => dates.value[0]),
   last = computed(() => dates.value[6]);
-const role = (p) => (p.r ? "甲方 · " + companies[p.r - 1] : "乙方 · 筑序工程");
+const role = (p) =>
+  p.r ? "甲方 · " + (p.company || companies[p.r - 1]) : "乙方 · 筑序工程";
 function log(
   t,
   action,
@@ -415,6 +417,7 @@ function log(
     actor: {
       name: actor.name,
       email: actor.email,
+      company: actor.r ? companies[actor.r - 1] : null,
       r: actor.r,
       login: actor.login,
     },
@@ -480,6 +483,8 @@ function sync() {
   const data = JSON.parse(raw);
   const current = state.value;
   const me = current.session;
+  const member = data.users.find((p) => p.email === me?.email);
+  if (member && me) me.name = member.name;
   const changed = JSON.stringify(current.tasks) !== JSON.stringify(data.tasks);
   const disabled =
     me && data.users.some((p) => p.email === me.email && p.disabled);
@@ -510,9 +515,10 @@ if (
 )
   state.value.session = null;
 function inspect(t) {
-  open(t, t.pending || terminal(t) ? "项目详情" : "调整排期");
+  open(t, t.archived || t.pending || terminal(t) ? "项目详情" : "调整排期");
 }
 function showAction(t) {
+  if (t.archived) return "查看详情";
   return t.pending
     ? "查看提案"
     : terminal(t)
@@ -523,7 +529,68 @@ function showAction(t) {
 }
 
 const allowed = (t) => internal.value || t.c === user.value?.r - 1;
-const scope = computed(() => state.value.tasks.filter(allowed)),
+const archiveView = ref(false);
+const allJobs = computed(() => state.value.tasks.filter(allowed));
+function renameMember(p) {
+  const name = window
+    .prompt(en.value ? "Member name" : "成员姓名", p.name)
+    ?.trim();
+  if (name && name !== p.name) {
+    log(null, "成员更名", p.name + " → " + name, p.email);
+    p.name = name;
+  }
+}
+const projectJobs = computed(() =>
+  allJobs.value.filter((t) => t.group === selected.value?.group),
+);
+function archiveProject() {
+  if (!internal.value) return;
+  const restore = !!selected.value.archived;
+  const jobs = projectJobs.value.filter((t) => !!t.archived === restore);
+  if (jobs.some((t) => t.pending))
+    return toast(
+      en.value
+        ? "Resolve pending date requests first."
+        : "请先处理该项目的改期申请。",
+    );
+  const prompt = en.value
+    ? restore
+      ? "Restore archived jobs"
+      : "Archive current jobs"
+    : restore
+      ? "恢复已归档任务"
+      : "归档当前任务";
+  if (
+    !window.confirm(
+      prompt + " · " + selected.value.name + " (" + jobs.length + ")?",
+    )
+  )
+    return;
+  for (const t of jobs) {
+    t.archived = !restore;
+    log(t, restore ? "恢复任务" : "归档任务", t.code);
+  }
+  panel.value = "";
+}
+function archive(t) {
+  if (!internal.value || t.pending) return;
+  if (
+    !window.confirm(
+      t.archived
+        ? en.value
+          ? "Restore this job?"
+          : "恢复此任务？"
+        : en.value
+          ? "Archive this job? Activity history will be retained."
+          : "归档此任务？操作历史将保留。",
+    )
+  )
+    return;
+  t.archived = !t.archived;
+  log(t, t.archived ? "归档任务" : "恢复任务", t.code);
+  panel.value = "";
+}
+const scope = computed(() => allJobs.value.filter((t) => !t.archived)),
   pending = computed(() => scope.value.filter((t) => t.pending)),
   status = (t) => t.status;
 const matches = (t) =>
@@ -550,7 +617,10 @@ const matches = (t) =>
     .toLowerCase()
     .includes(q.value.trim().toLowerCase());
 const rows = computed(() =>
-  scope.value.filter(
+  (archiveView.value
+    ? allJobs.value.filter((t) => t.archived)
+    : scope.value
+  ).filter(
     (t) =>
       (company.value < 0 || company.value === t.c) &&
       matches(t) &&
@@ -593,6 +663,8 @@ const logs = computed(() =>
   ),
 );
 function go(n, c = -1) {
+  invite.value = "";
+  archiveView.value = false;
   cat.value = "";
   audit.value = {};
   only.value = false;
@@ -660,10 +732,12 @@ function open(t, mode = "项目详情") {
   form.value = t
     ? { ...t }
     : {
-        cat: "Gyprock",
+        cat: trades.value.includes(cat.value)
+          ? cat.value
+          : trades.value[0] || "",
         name: "",
         address: "",
-        task: "石膏板安装",
+        task: (cat.value || trades.value[0]) === "Gyprock" ? "石膏板安装" : "",
         c: company.value >= 0 ? company.value : -1,
         a: first.value,
         b: last.value,
@@ -680,6 +754,7 @@ const fields = {
   note: "施工备注",
 };
 function save() {
+  if (selected.value?.archived) return;
   const f = form.value,
     t = selected.value;
   if (!f.name.trim() || !f.address.trim() || !f.task.trim())
@@ -688,7 +763,11 @@ function save() {
     return (error.value = "请填写原因并核对施工状态");
   if (t && t.pending && f.status !== t.status && terminal(f))
     return (error.value = "请先处理改期提案，再完工或取消");
-  if (!t && f.c < 0) return (error.value = "请匹配客户公司");
+  if (!t && !clients.value.some((c) => c.id === f.c))
+    return (error.value = "请匹配客户公司");
+  if ((!t || t.cat !== f.cat) && !trades.value.includes(f.cat))
+    return (error.value = "请选择可用工种");
+
   if (!t && f.status === 2) f.a = f.b = "";
   if (!t && inbox.value && duplicate(inbox.value))
     return (error.value = "工单重复");
@@ -736,7 +815,7 @@ function save() {
         t[k] = f[k];
       }
     if (!changes.length) return (error.value = "未修改任何信息");
-    for (const other of scope.value.filter(
+    for (const other of allJobs.value.filter(
       (x) => x.group === t.group && x.id !== t.id,
     )) {
       let diff = ["name", "address"]
@@ -817,12 +896,22 @@ function logsAll() {
         </div>
         <div class="cap">{{ tr("工作空间") }}</div>
         <button
-          v-for="(p, i) in pages.slice(0, internal ? 6 : 4)"
+          v-for="(p, i) in pages.slice(0, internal ? 7 : 4)"
           :class="{ active: page === i }"
           @click="go(i)"
         >
           <component
-            :is="[CalendarDays, ArrowLeftRight, History, Bell, Inbox, Users][i]"
+            :is="
+              [
+                CalendarDays,
+                ArrowLeftRight,
+                History,
+                Bell,
+                Inbox,
+                Users,
+                Layers,
+              ][i]
+            "
           />{{ tr(p)
           }}<b v-if="i === 1 && actionable.length" class="count">{{
             tr(actionable.length)
@@ -832,8 +921,12 @@ function logsAll() {
           }}</b>
         </button>
         <hr />
-        <div class="cap">{{ tr(internal ? "客户公司" : "所属公司") }}</div>
-        <template v-for="(c, i) in companies"
+        <div class="cap">
+          {{
+            internal ? (en ? "Filter by client" : "按客户筛选") : tr("所属公司")
+          }}
+        </div>
+        <template v-for="{ name: c, id: i } in clients"
           ><button
             v-if="internal || user.r === i + 1"
             :class="{ active: company === i }"
@@ -841,7 +934,7 @@ function logsAll() {
           >
             <i
               class="company"
-              :style="{ background: ['#6388e1', '#56ac9f', '#9788d4'][i] }"
+              :style="{ background: ['#6388e1', '#56ac9f', '#9788d4'][i % 3] }"
             ></i
             >{{ tr(c) }}
           </button></template
@@ -922,21 +1015,30 @@ function logsAll() {
               <Plus />{{ tr("新增项目") }}
             </button>
           </div>
-          <article v-if="page === 5" class="manage">
-            <h3>{{ tr("客户与成员") }}</h3>
-            <form @submit.prevent="addOrg">
-              <input
-                required
-                v-model="newOrg"
-                :placeholder="tr('客户公司名称')"
-              /><button class="btn">{{ tr("创建公司") }}</button>
-            </form>
-            <select v-model="org">
-              <option v-for="(c, i) in companies" :value="i">
-                {{ tr(c) }}
-              </option>
-            </select>
-            <form @submit.prevent="send">
+          <Directory
+            v-if="page === 6 && internal"
+            key="trades"
+            :trade="true"
+            v-model="tradeIndex"
+            :db="state"
+            :log="log"
+            :toast="toast"
+            :people="people"
+            @open="open"
+          />
+          <Directory
+            v-else-if="page === 5 && internal"
+            key="clients"
+            v-model="org"
+            :db="state"
+            :log="log"
+            :toast="toast"
+            :people="people"
+            @open="open"
+            v-slot="{ archived }"
+          >
+            <h3>{{ en ? "Members and invitations" : "成员与邀请" }}</h3>
+            <form v-if="!archived" @submit.prevent="send">
               <input
                 type="email"
                 required
@@ -944,7 +1046,7 @@ function logsAll() {
                 :placeholder="tr('成员邮箱')"
               /><button class="primary">{{ tr("生成邀请") }}</button>
             </form>
-            <small>{{
+            <small v-if="!archived">{{
               tr("模拟邀请 · 退出后使用对应邮箱和一次性邀请码注册。")
             }}</small>
             <div
@@ -969,7 +1071,11 @@ function logsAll() {
                 (p) => p.r === org + 1,
               )"
             >
-              <span>{{ tr(p.name) }} · {{ p.email }}</span
+              <span
+                >{{ tr(p.name) }} · {{ p.email
+                }}<button v-if="p.hash" @click="renameMember(p)">
+                  {{ en ? "Edit name" : "修改姓名" }}
+                </button></span
               ><button
                 v-if="p.hash"
                 class="btn"
@@ -981,17 +1087,7 @@ function logsAll() {
                 {{ tr(p.disabled ? "启用" : "停用") }}</button
               ><small v-else>{{ tr("演示成员") }}</small>
             </div>
-            <hr />
-            <h3>{{ tr("业务类别") }}</h3>
-            <p>{{ tr(state.cats.join("　·　")) }}</p>
-            <form @submit.prevent="category">
-              <input
-                required
-                v-model="newCat"
-                :placeholder="tr('新增业务类别')"
-              /><button class="btn">{{ tr("添加类别") }}</button>
-            </form>
-          </article>
+          </Directory>
           <article v-else-if="page === 4" class="imports">
             <div class="item">
               <strong>{{ tr("邮件解析队列") }}</strong><small>{{
@@ -999,8 +1095,9 @@ function logsAll() {
               }}</small>
             </div>
             <div class="columns gridHead" aria-hidden="true">
-              <span>{{ en ? "Project / Work order" : "项目 / 工单" }}</span
-              ><span>{{ en ? "Site / Dates" : "地址 / 排期" }}</span
+              <span>{{
+                en ? "Project / Work order" : "项目 / 工单"
+              }}</span><span>{{ en ? "Site / Dates" : "地址 / 排期" }}</span
               ><span>{{ en ? "Import status" : "导入状态" }}</span
               ><span>{{ en ? "Action" : "操作" }}</span>
             </div>
@@ -1077,7 +1174,7 @@ function logsAll() {
             <div v-if="page === 2" class="tools">
               <select
                 v-for="(opts, k) in {
-                  name: scope.map((t) => t.name),
+                  name: allJobs.map((t) => t.name),
                   actor: logsAll().map((l) => l.actor.email),
                   side: ['甲方', '乙方'],
                   action: logsAll().map((l) => l.action),
@@ -1155,7 +1252,9 @@ function logsAll() {
               </button>
               <select v-if="page === 0" class="btn" v-model="cat">
                 <option value="">{{ tr("全部业务") }}</option>
-                <option v-for="s in state.cats" :value="s">{{ tr(s) }}</option>
+                <option v-for="s in state.cats.filter(Boolean)" :value="s">
+                  {{ tr(s) }}
+                </option>
               </select>
               <div v-if="!page" class="switch ml-auto">
                 <button :class="{ on: !list && !month }" @click="view(0)">
@@ -1167,6 +1266,32 @@ function logsAll() {
                 </button>
               </div>
             </div>
+            <button
+              v-if="
+                !page &&
+                internal &&
+                (archiveView || allJobs.some((t) => t.archived))
+              "
+              class="btn mb-4"
+              @click="
+                archiveView = !archiveView;
+                view(2);
+                filter = -1;
+                q = '';
+                company = -1;
+                cat = '';
+              "
+            >
+              {{
+                archiveView
+                  ? en
+                    ? "Back to current jobs"
+                    : "返回当前任务"
+                  : en
+                    ? "Archived jobs"
+                    : "已归档任务"
+              }}
+            </button>
             <div class="tools" v-if="page === 1">
               <button
                 class="btn"
@@ -1323,8 +1448,9 @@ function logsAll() {
                   class="columns gridHead"
                   aria-hidden="true"
                 >
-                  <span>{{ en ? "Project / Trade" : "项目 / 工种" }}</span
-                  ><span>{{ en ? "Dates / Site" : "排期 / 地址" }}</span
+                  <span>{{
+                    en ? "Project / Trade" : "项目 / 工种"
+                  }}</span><span>{{ en ? "Dates / Site" : "排期 / 地址" }}</span
                   ><span>{{ en ? "Job status" : "施工状态" }}</span
                   ><span>{{ en ? "Action" : "操作" }}</span>
                 </div>
@@ -1383,7 +1509,7 @@ function logsAll() {
                 v-for="l in logs.slice(0, page ? undefined : 3)"
                 @click="
                   l.id != null &&
-                  (open(scope.find((t) => t.id === l.id)), (tab = 2))
+                  (open(allJobs.find((t) => t.id === l.id)), (tab = 2))
                 "
               >
                 <b class="avatar">{{ tr(l.actor.name)[0] }}</b>
@@ -1425,6 +1551,9 @@ function logsAll() {
           </h2>
           <template v-if="panel === '项目详情'">
             <h1>{{ tr(selected.name) }}</h1>
+            <small v-if="selected.archived">{{
+              en ? "Archived · Read only" : "已归档 · 只读"
+            }}</small>
             <small
               >{{ tr(companies[selected.c]) }} ·
               {{ tr(selected.address) }}</small
@@ -1462,6 +1591,38 @@ function logsAll() {
                 }}</small>
               </div>
               <p>{{ field("note", selected.note) }}</p>
+              <button
+                type="button"
+                class="btn my-3"
+                v-if="internal && !selected.pending"
+                @click="archive(selected)"
+              >
+                {{
+                  selected.archived
+                    ? en
+                      ? "Restore job"
+                      : "恢复任务"
+                    : en
+                      ? "Archive job"
+                      : "归档任务"
+                }}
+              </button>
+              <button
+                type="button"
+                class="btn mb-3"
+                v-if="internal && projectJobs.length > 1"
+                @click="archiveProject"
+              >
+                {{
+                  selected.archived
+                    ? en
+                      ? "Restore project"
+                      : "恢复项目"
+                    : en
+                      ? "Archive project"
+                      : "归档项目"
+                }}
+              </button>
               <small
                 >{{ tr("最后更新") }} {{ tr(selected.updated) }} AWST</small
               >
@@ -1494,7 +1655,7 @@ function logsAll() {
                   {{ tr("撤回提案") }}
                 </button>
               </div>
-              <div class="flex gap-3 my-5">
+              <div v-if="!selected.archived" class="flex gap-3 my-5">
                 <button
                   type="button"
                   v-if="!selected.pending && !terminal(selected)"
@@ -1515,6 +1676,7 @@ function logsAll() {
                   class="btn"
                   v-if="internal"
                   @click="sibling(selected)"
+                  :disabled="selected.archived"
                 >
                   {{ tr("新增同项目任务") }}</button><button
                   type="button"
@@ -1528,10 +1690,16 @@ function logsAll() {
               </div> </template
             ><template v-if="tab === 1">
               <textarea
+                :disabled="selected.archived"
                 :placeholder="tr('向对方发送项目留言…')"
                 v-model="body"
               ></textarea
-              ><button type="button" class="primary" @click="post">
+              ><button
+                type="button"
+                class="primary"
+                @click="post"
+                :disabled="selected.archived"
+              >
                 {{ tr("发送留言") }}</button
               ><small v-if="!history.some((l) => l.action === '项目留言')">{{
                 tr("暂无留言")
@@ -1603,7 +1771,7 @@ function logsAll() {
                 >{{ en ? "Client" : tr("客户公司")
                 }}<select v-model="form.c">
                   <option :value="-1">{{ tr("选择客户") }}</option>
-                  <option v-for="(c, i) in companies" :value="i">
+                  <option v-for="{ name: c, id: i } in clients" :value="i">
                     {{ tr(c) }}
                   </option>
                 </select></label
@@ -1615,7 +1783,20 @@ function logsAll() {
                   :disabled="!!selected && !internal"
                   v-model="form.cat"
                 >
-                  <option v-for="s in state.cats" :value="s">
+                  <option
+                    v-if="!trades.includes(form.cat)"
+                    disabled
+                    :value="form.cat"
+                  >
+                    {{
+                      selected
+                        ? form.cat
+                        : en
+                          ? "Select an active trade"
+                          : "请选择可用工种"
+                    }}
+                  </option>
+                  <option v-for="s in trades" :value="s">
                     {{ tr(s) }}
                   </option></select
                 ><select

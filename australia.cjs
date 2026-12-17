@@ -73,7 +73,7 @@ const { chromium } = require("playwright"),
     };
     for (const width of [320, 375, 768, 1024, 1280, 1440]) {
       await p.setViewportSize({ width, height: 900 });
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         if (width < 768) await find(".menuToggle").click();
         await nav(i);
         await scan();

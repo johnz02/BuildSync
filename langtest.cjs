@@ -40,7 +40,7 @@ const { chromium } = require("playwright"),
     await cl(".project");
     await ck();
     await cl("h2 button");
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       await p.locator("aside>button").nth(i).click();
       await ck();
       if(i===2){
