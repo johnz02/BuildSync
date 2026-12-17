@@ -19,8 +19,8 @@ const kind = computed(() => (props.trade ? "trade" : "client"));
 const flags = computed(() => props.db.retired?.[kind.value] || {});
 const norm = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
 const members = (i) =>
-  [...props.people, ...props.db.users, ...props.db.invites].filter(
-    (p) => p.r === i + 1 && !props.trade,
+  [...props.db.staff, ...props.db.invites].filter(
+    (p) => p.client === i && !props.trade,
   );
 const linked = (i, arr) =>
   arr.filter((t) => (props.trade ? t.cat === names.value[i] : t.c === i));
@@ -29,7 +29,7 @@ const list = computed(() =>
     .map((n, i) => ({
       i,
       n,
-      jobs: linked(i, props.db.tasks),
+      jobs: linked(i, props.db.jobs),
       mail: linked(i, props.db.mail),
       users: members(i),
     }))
@@ -41,7 +41,7 @@ const list = computed(() =>
           [
             r.n,
             ...r.users.flatMap((p) => [p.email, p.name]),
-            ...r.jobs.flatMap((t) => [t.name, tr(t.name), t.code]),
+            ...r.jobs.flatMap((t) => [t.name, tr(t.name), t.id]),
           ].join(" "),
         ).includes(norm(query.value)),
     ),
@@ -96,9 +96,6 @@ function save() {
       index.value = names.value.length - 1;
       props.log(null, "新增" + type, next);
     } else if (old !== next) {
-      for (const l of db.logs)
-        if (!l.actor.company && l.actor.r)
-          l.actor.company = db.companies[l.actor.r - 1];
       const { jobs, mail } = row.value;
       names.value[i] = next;
       if (trade) for (const t of [...jobs, ...mail]) t.cat = next;
@@ -141,8 +138,10 @@ function save() {
       /></label>
       <div class="switch">
         <button :class="{ on: !archived }" @click="archived = false">
-          {{ label("Active", "使用中") }}</button
-        ><button :class="{ on: archived }" @click="archived = true">
+          {{ label("Active", "使用中") }}</button><button
+          :class="{ on: archived }"
+          @click="archived = true"
+        >
           {{ label("Archived", "已归档") }}
         </button>
       </div>
@@ -175,8 +174,7 @@ function save() {
       </article>
       <article class="manage" v-if="row">
         <div class="tools">
-          <strong class="mr-auto">{{ row.n }}</strong
-          ><template v-if="!archived"
+          <strong class="mr-auto">{{ row.n }}</strong><template v-if="!archived"
             ><button class="btn" @click="begin('edit')">
               {{ label("Edit", "编辑") }}</button
             ><button class="btn" @click="begin('remove')">
@@ -196,8 +194,7 @@ function save() {
         <h3>{{ label("Linked jobs", "关联任务") }}</h3>
         <button class="jobLink" v-for="t in row.jobs" @click="emit('open', t)">
           <span
-            >{{ tr(t.name)
-            }}<small>{{ t.code }} · {{ tr(t.task) }} · {{ t.cat }}</small></span
+            >{{ tr(t.name) }}<small>{{ t.id }} · {{ t.site }}</small></span
           ><ChevronRight class="ml-auto" />
         </button>
         <small v-if="!row.jobs.length">{{
@@ -263,8 +260,9 @@ function save() {
           <p class="text-red-600">{{ error }}</p>
           <div class="tools mt-5">
             <button class="btn" type="button" @click="begin('')">
-              {{ label("Cancel", "取消") }}</button
-            ><button class="primary ml-auto">
+              {{ label("Cancel", "取消") }}</button><button
+              class="primary ml-auto"
+            >
               {{ label("Confirm", "确认") }}
             </button>
           </div>
