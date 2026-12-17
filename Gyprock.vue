@@ -16,6 +16,7 @@ import {
   Mail,
   Phone,
 } from "lucide-vue-next";
+import MonthBoard from "./MonthBoard.vue";
 import Payroll from "./Payroll.vue";
 import Directory from "./Directory.vue";
 import { Wallet, Inbox, Building2 } from "lucide-vue-next";
@@ -25,6 +26,20 @@ const L = (a, b) => (en.value ? a : b);
 const key = "buildsync.gyprock.preview.1";
 const stamp = (ms = Date.now()) =>
   new Date(ms + 28800000).toISOString().slice(0, 16);
+const monthly = ref(false);
+function stats(j) {
+  const ids = j.crew.map((_, i) => i).filter((i) => tradeVisible(j, i));
+  const n = ids.filter((i) => j.times[i]?.done).length;
+  return {
+    n,
+    total: ids.length,
+    pct: Math.round((100 * n) / (ids.length || 1)),
+  };
+}
+function progress(j) {
+  const { n, total, pct } = stats(j);
+  return n + "/" + total + " · " + pct + "%";
+}
 const today = stamp().slice(0, 10);
 const day = (s, n) =>
   new Date(Date.parse(s) + 86400000 * n).toISOString().slice(0, 10);
@@ -596,6 +611,7 @@ const txt = computed(() =>
       reject: ["Dates declined", "日期未批准"],
       withdraw: ["Request withdrawn", "已撤回"],
       delivery: ["Delivery booked", "已安排送料"],
+      started: ["Stage started", "工序开工"],
       done: ["Stage completed", "工序完成"],
       accept: ["Completion approved", "完工验收通过"],
       rework: ["Rework required", "要求返工"],
@@ -636,6 +652,7 @@ function go(i) {
   err.value = "";
 }
 function switchRole() {
+  monthly.value = false;
   sessionStorage.setItem(key + ".login", String(me.value));
   go(visible.value[0]);
 }
@@ -769,6 +786,19 @@ function plan(j) {
       "Enter times in stage order after delivery.",
       "工序时间应按顺序排列，且不能早于送料。",
     );
+  if (
+    j.delivery &&
+    d.times.some(
+      (v, i) =>
+        v.slice(0, 10) < j.start ||
+        (j.times[i].started &&
+          (v !== j.times[i].at || d.crew[i] !== j.crew[i])),
+    )
+  )
+    return fail(
+      "Check the start date and locked stages.",
+      "请核对开工日期及已开工工序。",
+    );
   const diff = [];
   if (!forClient(j.c).includes(d.supervisor))
     return fail("Select an active supervisor", "请选择有效主管");
@@ -800,7 +830,42 @@ function plan(j) {
     );
   open(j, 1);
 }
+function unsaved(j) {
+  if (
+    admin.value &&
+    j.times.some(
+      (t, i) =>
+        t.at !== draft.value.times[i] || j.crew[i] !== draft.value.crew[i],
+    )
+  ) {
+    fail("Save assignments & times first.", "请先保存指派与时间。");
+    return true;
+  }
+}
+function startStep(j) {
+  if (unsaved(j)) return;
+  const i = j.stage,
+    t = j.times[i];
+  if (
+    !t ||
+    t.done ||
+    t.started ||
+    j.archived ||
+    j.hold ||
+    !j.delivery ||
+    !(admin.value || j.crew[i] === me.value)
+  )
+    return;
+  if (j.delivery > stamp())
+    return fail("Delivery is still in the future.", "尚未到送料时间。");
+  t.started = stamp();
+  record(j, "started", "#" + (i + 1) + " · " + date(t.started), [
+    0,
+    j.supervisor,
+  ]);
+}
 function done(j) {
+  if (unsaved(j)) return;
   if (
     !j.delivery ||
     j.hold ||
@@ -830,6 +895,7 @@ function signoff(j, ok) {
     j.stage = 4;
     j.completed = "";
     j.times[4].done = "";
+    j.times[4].started = "";
     record(j, "rework", draft.value.reason, [j.crew[4]]);
     return open(j, 1);
   }
@@ -1098,6 +1164,13 @@ onUnmounted(() => clearInterval(timer));
         <section>
           <div class="tools">
             <h1 class="mr-auto">{{ pages[page] }}</h1>
+            <div class="scheduleViews" v-if="!page">
+              <button :aria-pressed="!monthly" @click="monthly = false">
+                {{ L("List", "列表") }}</button
+              ><button :aria-pressed="monthly" @click="monthly = true">
+                <CalendarDays />{{ L("Month", "月历") }}
+              </button>
+            </div>
             <button
               class="primary"
               v-if="admin && page === 0"
@@ -1169,7 +1242,20 @@ onUnmounted(() => clearInterval(timer));
                 >{{ L("Pending", "待确认") }}</small
               >
             </div>
-            <article>
+            <MonthBoard
+              v-if="monthly && !page"
+              :rows="rows"
+              :today="today"
+              :day="day"
+              :date="date"
+              :worker="worker"
+              :visible="tradeVisible"
+              :stages="stages"
+              :who="who"
+              :open="open"
+              :progress="progress"
+            />
+            <article v-else>
               <div class="jobRow labels">
                 <span>{{ L("Job / Site", "工单 / 地址") }}</span><span>{{
                   page
@@ -1267,7 +1353,14 @@ onUnmounted(() => clearInterval(timer));
                               ? L("Your turn", "轮到你")
                               : L("View stages", "查看工序")
                           : status[state(j)]
-                    }}</span><small v-if="j.request">{{
+                    }}</span><button
+                    v-if="!page"
+                    class="stageMeter"
+                    @click="open(j, 1)"
+                  >
+                    <progress :value="stats(j).pct" max="100"></progress
+                    >{{ progress(j) }}</button
+                  ><small v-if="j.request">{{
                     j.request.by === 0
                       ? L("With supervisor", "待主管回复")
                       : L("With admin", "待乙方审批")
@@ -1754,7 +1847,25 @@ onUnmounted(() => clearInterval(timer));
                   </button></template
                 >
               </template>
-              <template v-if="tab === 1">
+              <template v-if="tab === 1"
+                ><div class="stageMeter">
+                  <b
+                    >{{
+                      worker
+                        ? L("My progress", "我的进度")
+                        : L("Job progress", "工程进度")
+                    }}
+                    · {{ progress(j) }}</b
+                  ><progress :value="stats(j).pct" max="100"></progress
+                  ><small>{{
+                    L("Completed stages · AWST", "按已完成工序计算 · 珀斯时间")
+                  }}</small
+                  ><small
+                    v-if="!worker && j.times[4]?.at.slice(0, 10) > j.finish"
+                    >{{ L("Beyond planned finish", "已超计划工期") }} ·
+                    {{ date(j.times[4].at) }}</small
+                  >
+                </div>
                 <label v-if="admin && !j.delivery && !j.request"
                   >{{ L("Site supervisor", "现场主管")
                   }}<select v-model="draft.supervisor">
@@ -1771,18 +1882,31 @@ onUnmounted(() => clearInterval(timer));
                   ><div class="step" v-if="tradeVisible(j, i)">
                     <b>{{ i + 1 }} · {{ stages[i] }}</b
                     ><small
-                      >{{ date(j.times[i]?.done) || "" }}
+                      >{{ j.times[i]?.done ? date(j.times[i].done) : "" }}
                       {{
                         j.times[i]?.done
                           ? L("Done", "已完成")
                           : j.stage === i && j.delivery
-                            ? L("Current stage", "当前工序")
+                            ? j.hold
+                              ? L("On hold", "已暂停")
+                              : j.times[i]?.started
+                                ? L("In progress", "施工中")
+                                : L("Current stage", "当前工序")
                             : L("Planned", "计划")
                       }}</small
                     >
+                    <small v-if="!j.delivery && j.start"
+                      >{{ L("Provisional", "暂定") }} ·
+                      {{ date(day(j.start, i) + "T08:00") }}</small
+                    >
                     <div
                       class="pair"
-                      v-if="admin && i >= j.stage && !j.request"
+                      v-if="
+                        admin &&
+                        i >= j.stage &&
+                        !j.request &&
+                        !j.times[i]?.started
+                      "
                     >
                       <select v-model="draft.crew[i]">
                         <option v-for="x in [3, 4, 5]" :value="x">
@@ -1792,9 +1916,30 @@ onUnmounted(() => clearInterval(timer));
                         v-if="j.delivery"
                         type="datetime-local"
                         v-model="draft.times[i]"
+                        :aria-label="stages[i]"
                       />
                     </div>
-                    <p v-else>{{ who(id) }} · {{ date(j.times[i]?.at) }}</p>
+                    <p v-else>
+                      {{ who(id) }} · {{ L("Planned", "计划") }}
+                      {{ date(j.times[i]?.at) }}
+                    </p>
+                    <small v-if="j.times[i]?.started"
+                      >{{ L("Started", "实际开工") }} ·
+                      {{ date(j.times[i].started) }}</small
+                    >
+                    <button
+                      class="btn mr-2"
+                      v-if="
+                        j.delivery &&
+                        i === j.stage &&
+                        !j.hold &&
+                        (admin || worker) &&
+                        !j.times[i]?.started
+                      "
+                      @click="startStep(j)"
+                    >
+                      {{ L("Start stage", "工序开工") }}
+                    </button>
                     <button
                       class="primary"
                       v-if="
@@ -1895,6 +2040,42 @@ onUnmounted(() => clearInterval(timer));
   }
 }
 
+.scheduleViews {
+  display: flex;
+  gap: 3px;
+  background: #e7edf6;
+  border-radius: 10px;
+  padding: 3px;
+}
+.scheduleViews button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  font-size: 13px;
+  color: #536583;
+  border-radius: 8px;
+}
+.scheduleViews button[aria-pressed="true"] {
+  background: white;
+  color: #225ac7;
+  box-shadow: 0 1px 3px #10244215;
+}
+.stageMeter {
+  display: block;
+  margin: 8px 0;
+  font-size: 12px;
+  color: #2a58a2;
+  text-align: left;
+  width: 100%;
+}
+.stageMeter progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  accent-color: #386bdd;
+  margin: 6px 0;
+}
 .gy .tools .search input {
   border: 0;
   background: transparent;
