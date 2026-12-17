@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node gyprock.cjs && node journey.cjs",
+    "test": "node gyprock.cjs && node payroll.cjs && node journey.cjs",
     "build": "vite build",
     "dev": "vite"
   },

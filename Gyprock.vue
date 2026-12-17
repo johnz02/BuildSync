@@ -16,8 +16,9 @@ import {
   Mail,
   Phone,
 } from "lucide-vue-next";
+import Payroll from "./Payroll.vue";
 import Directory from "./Directory.vue";
-import { Inbox, Building2 } from "lucide-vue-next";
+import { Wallet, Inbox, Building2 } from "lucide-vue-next";
 import { en, tr, toggleLanguage } from "./locale.js";
 import Building from "./Building.vue";
 const L = (a, b) => (en.value ? a : b);
@@ -489,6 +490,7 @@ const pages = computed(() => [
   L("Access & contacts", "权限与联系"),
   L("Clients", "客户管理"),
   L("Import work orders", "邮件导入"),
+  L("Payroll", "工资结算"),
 ]);
 const icons = [
   CalendarDays,
@@ -498,12 +500,13 @@ const icons = [
   Users,
   Building2,
   Inbox,
+  Wallet,
 ];
 const visible = computed(() =>
   admin.value
-    ? [0, 1, 2, 3, 4, 5, 6]
+    ? [0, 1, 2, 3, 4, 5, 6, 7]
     : finance.value
-      ? [3, 1]
+      ? [3, 1, 7]
       : worker.value
         ? [0, 1]
         : [0, 1, 2],
@@ -571,6 +574,9 @@ const rows = computed(() =>
 const txt = computed(() =>
   Object.fromEntries(
     Object.entries({
+      wageRate: ["Labour rate changed", "修改工资单价"],
+      wageApprove: ["Pay approved", "工资审核"],
+      wagePaid: ["Marked paid (demo)", "模拟已付款"],
       client: ["Client updated", "客户资料"],
       invite: ["Supervisor invited", "邀请主管"],
       revoke: ["Invitation revoked", "撤销邀请"],
@@ -839,9 +845,10 @@ function generate() {
       record(j, "draft", j.invoice.id + " · " + j.area + " m²", [0, 6], -1);
     }
 }
-function area(j) {
+function area(j, value = draft.value.area) {
+  if (j.pay) return;
   if (!j.accepted || j.invoice || !(finance.value || admin.value)) return;
-  const n = Number(draft.value.area);
+  const n = Number(value);
   if (!Number.isFinite(n) || n <= 0)
     return fail("Enter a valid area in m².", "请填写有效面积。");
   if (n > 1e7) return fail("Check area in m²", "请核对平方米面积");
@@ -1034,8 +1041,9 @@ onUnmounted(() => clearInterval(timer));
           /></label>
           <div class="tools">
             <button type="button" class="btn" @click="member = null">
-              {{ L("Cancel", "取消") }}</button
-            ><button class="primary">{{ L("Save", "保存") }}</button>
+              {{ L("Cancel", "取消") }}</button><button class="primary">
+              {{ L("Save", "保存") }}
+            </button>
           </div>
         </form>
       </div>
@@ -1098,7 +1106,18 @@ onUnmounted(() => clearInterval(timer));
               <Plus />{{ L("New job", "新建工单") }}
             </button>
           </div>
-          <template v-if="page === 0 || page === 3">
+          <Payroll
+            v-if="page === 7 && (finance || admin)"
+            :jobs="db.jobs"
+            :who="who"
+            :stages="stages"
+            :money="money"
+            :date="date"
+            :stamp="stamp"
+            :actor="who(me)"
+            :audit="audit"
+            :area="area"
+          /><template v-else-if="page === 0 || page === 3">
             <div class="tools">
               <label class="search"
                 ><Search /><input
@@ -1329,8 +1348,7 @@ onUnmounted(() => clearInterval(timer));
           </Directory>
           <article v-else-if="page === 6 && admin" class="imports">
             <div class="item">
-              <strong>{{ L("Email imports", "邮件导入") }}</strong
-              ><small>{{
+              <strong>{{ L("Email imports", "邮件导入") }}</strong><small>{{
                 L(
                   "Gyprock · Demo feed · Matched by work order number",
                   "Gyprock · 模拟解析数据 · 按工单号去重",
@@ -1338,8 +1356,9 @@ onUnmounted(() => clearInterval(timer));
               }}</small>
             </div>
             <div class="columns gridHead">
-              <span>{{ L("Project / Order", "项目 / 工单") }}</span
-              ><span>{{ L("Site / Start", "地址 / 开工") }}</span
+              <span>{{ L("Project / Order", "项目 / 工单") }}</span><span>{{
+                L("Site / Start", "地址 / 开工")
+              }}</span
               ><span>{{ L("Status", "状态") }}</span
               ><span>{{ L("Action", "操作") }}</span>
             </div>
@@ -1359,8 +1378,7 @@ onUnmounted(() => clearInterval(timer));
                   : m.c < 0 || !m.site
                     ? L("Incomplete", "信息不完整")
                     : L("Awaiting review", "待核对")
-              }}</span
-              ><button class="btn" @click="intake(m)">
+              }}</span><button class="btn" @click="intake(m)">
                 {{
                   existing(m)
                     ? L("View job", "查看工单")
@@ -1504,32 +1522,12 @@ onUnmounted(() => clearInterval(timer));
                 j.archived
                   ? L("Restore job", "恢复工单")
                   : L("Archive job", "归档工单")
-              }}</button
-            ><template v-if="page === 3">
+              }}</button><template v-if="page === 3">
               <p>
                 {{ L("Bill to", "收票客户") }} ·
                 {{ j.invoice?.billTo || clientName(j) }}
               </p>
-              <details class="my-4">
-                <summary>
-                  {{
-                    L(
-                      "Labour record · pending payroll review",
-                      "人工记录 · 待工资复核",
-                    )
-                  }}
-                </summary>
-                <div v-for="(t, i) in j.times" class="history">
-                  {{ stages[i] }} · {{ who(t.worker ?? j.crew[i])
-                  }}<small>{{ date(t.done) }}</small>
-                </div>
-                <small>{{
-                  L(
-                    "Assignment and completion only. Hours and pay rates are unverified.",
-                    "仅记录指派与完成情况，工时及工资标准尚未核实。",
-                  )
-                }}</small>
-              </details>
+
               <div class="box">
                 {{ j.invoice?.id || L("Waiting for draft", "等待生成")
                 }}<strong
@@ -1542,9 +1540,15 @@ onUnmounted(() => clearInterval(timer));
                 }}<input
                   type="number"
                   v-model="draft.area"
-                  :disabled="!!j.invoice"
+                  :disabled="!!j.invoice || !!j.pay"
               /></label>
-              <button v-if="!j.invoice" class="btn" @click="area(j)">
+              <small v-if="j.pay">{{
+                L("Area locked by payroll", "工资审核已锁定面积")
+              }}</small><button
+                v-if="!j.invoice && !j.pay"
+                class="btn"
+                @click="area(j)"
+              >
                 {{ L("Simulate API response", "模拟接口返回") }}
               </button>
               <template v-if="j.invoice"
