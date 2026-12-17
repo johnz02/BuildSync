@@ -16,6 +16,7 @@ import {
   Mail,
   Phone,
 } from "lucide-vue-next";
+import WeekBoard from "./WeekBoard.vue";
 import MonthBoard from "./MonthBoard.vue";
 import Payroll from "./Payroll.vue";
 import Directory from "./Directory.vue";
@@ -26,7 +27,7 @@ const L = (a, b) => (en.value ? a : b);
 const key = "buildsync.gyprock.preview.1";
 const stamp = (ms = Date.now()) =>
   new Date(ms + 28800000).toISOString().slice(0, 16);
-const monthly = ref(false);
+const viewMode = ref("list");
 function stats(j) {
   const ids = j.crew.map((_, i) => i).filter((i) => tradeVisible(j, i));
   const n = ids.filter((i) => j.times[i]?.done).length;
@@ -652,7 +653,7 @@ function go(i) {
   err.value = "";
 }
 function switchRole() {
-  monthly.value = false;
+  viewMode.value = "list";
   sessionStorage.setItem(key + ".login", String(me.value));
   go(visible.value[0]);
 }
@@ -1165,9 +1166,19 @@ onUnmounted(() => clearInterval(timer));
           <div class="tools">
             <h1 class="mr-auto">{{ pages[page] }}</h1>
             <div class="scheduleViews" v-if="!page">
-              <button :aria-pressed="!monthly" @click="monthly = false">
-                {{ L("List", "列表") }}</button
-              ><button :aria-pressed="monthly" @click="monthly = true">
+              <button
+                :aria-pressed="viewMode === 'list'"
+                @click="viewMode = 'list'"
+              >
+                {{ L("List", "列表") }}</button><button
+                :aria-pressed="viewMode === 'week'"
+                @click="viewMode = 'week'"
+              >
+                {{ L("Week", "周视图") }}</button
+              ><button
+                :aria-pressed="viewMode === 'month'"
+                @click="viewMode = 'month'"
+              >
                 <CalendarDays />{{ L("Month", "月历") }}
               </button>
             </div>
@@ -1242,8 +1253,10 @@ onUnmounted(() => clearInterval(timer));
                 >{{ L("Pending", "待确认") }}</small
               >
             </div>
-            <MonthBoard
-              v-if="monthly && !page"
+            <component
+              :is="viewMode === 'week' ? WeekBoard : MonthBoard"
+              :client-name="clientName"
+              v-if="viewMode !== 'list' && !page"
               :rows="rows"
               :today="today"
               :day="day"
@@ -1581,7 +1594,11 @@ onUnmounted(() => clearInterval(timer));
               }}<input v-model="draft.site" /></label
             ><label
               >{{ L("Start date", "开工日期")
-              }}<input type="date" v-model="draft.start" /></label
+              }}<input type="date" v-model="draft.start" /><small
+                v-if="draft.start"
+                >{{ L("5 days · Finish", "5 天 · 预计完工") }}
+                {{ date(day(draft.start, 4)) }}</small
+              ></label
             ><small>{{
               L(
                 "Site supervisor · leave start blank if unscheduled",
@@ -1741,10 +1758,7 @@ onUnmounted(() => clearInterval(timer));
                         type="date"
                         v-model="draft.start"
                         @change="
-                          !j.start &&
-                          draft.start &&
-                          !draft.finish &&
-                          (draft.finish = day(draft.start, 4))
+                          draft.finish = draft.start ? day(draft.start, 4) : ''
                         " /></label
                     ><label
                       >{{ L("Estimated finish", "预计完工")
@@ -2040,6 +2054,16 @@ onUnmounted(() => clearInterval(timer));
   }
 }
 
+@media (max-width: 600px) {
+  .scheduleViews {
+    order: 3;
+    width: 100%;
+  }
+  .scheduleViews button {
+    flex: 1;
+    justify-content: center;
+  }
+}
 .scheduleViews {
   display: flex;
   gap: 3px;
