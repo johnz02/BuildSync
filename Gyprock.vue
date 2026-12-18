@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch, onUnmounted } from "vue";
 import {
+  MessageSquare,
   CalendarDays,
   History,
   Bell,
@@ -255,6 +256,7 @@ function flash(s) {
 }
 function audit(type, text) {
   db.value.audit.unshift({
+    ...actorInfo(me.value),
     time: stamp(),
     by: me.value,
     actor: who(me.value),
@@ -402,6 +404,7 @@ async function login() {
   auth.value = null;
   switchRole();
   sessionStorage.setItem(key + ".login", String(id));
+  sessionStorage.setItem(key + ".signed", stamp());
   audit(a.signup ? "register" : "login", email);
 }
 function signOut() {
@@ -418,6 +421,9 @@ function intake(m) {
   if (found) return open(found);
   const c = m?.c ?? clientFilter.value;
   draft.value = {
+    task: m?.task || "",
+    siteNotes: m?.siteNotes || "",
+    imported: !!m,
     name: m?.name || "",
     site: m?.site || "",
     c,
@@ -449,7 +455,17 @@ function archiveJob(j) {
 }
 const logRows = computed(() =>
   events.value.filter((l) =>
-    [l.j.name, l.j.id, l.actor || who(l.by), txt.value[l.type], l.text]
+    [
+      l.j.name,
+      l.j.order,
+      l.company,
+      l.email,
+      l.reason,
+      l.j.id,
+      l.actor || who(l.by),
+      txt.value[l.type],
+      l.text,
+    ]
       .join(" ")
       .toLowerCase()
       .includes(q.value.toLowerCase()),
@@ -464,6 +480,15 @@ function exportLog(ls) {
       L("Email", "邮箱"),
       L("Event", "操作"),
       L("Details", "详情"),
+      L("Work order", "外部工单号"),
+      L("Channel", "沟通渠道"),
+      L("Recipient", "接收人"),
+      L("Company", "公司"),
+      L("Role", "角色"),
+      L("Signed in", "登录时间"),
+      L("Before", "变更前"),
+      L("After", "变更后"),
+      L("Reason", "原因"),
     ],
     ...ls.map((l) => [
       date(l.time),
@@ -472,6 +497,15 @@ function exportLog(ls) {
       l.email,
       txt.value[l.type],
       l.text,
+      l.j.order,
+      channels.value[l.channel],
+      l.recipient,
+      l.company,
+      roleName(l),
+      date(l.loginAt),
+      l.before,
+      l.after,
+      l.reason,
     ]),
   ];
   const csv = rows
@@ -481,7 +515,7 @@ function exportLog(ls) {
           (v) =>
             '"' +
             String(v ?? "")
-              .replace(/^\s*[=+@-]/, "'const admin = computed")
+              .replace(/^\s*[=+@-]/, "'$&")
               .replaceAll('"', '""') +
             '"',
         )
@@ -509,6 +543,7 @@ const pages = computed(() => [
   L("Clients", "客户管理"),
   L("Import work orders", "邮件导入"),
   L("Payroll", "工资结算"),
+  L("Messages", "消息中心"),
 ]);
 const icons = [
   CalendarDays,
@@ -519,15 +554,16 @@ const icons = [
   Building2,
   Inbox,
   Wallet,
+  MessageSquare,
 ];
 const visible = computed(() =>
   admin.value
-    ? [0, 1, 2, 3, 4, 5, 6, 7]
+    ? [0, 1, 2, 3, 4, 5, 6, 7, 8]
     : finance.value
       ? [3, 1, 7]
       : worker.value
         ? [0, 1]
-        : [0, 1, 2],
+        : [0, 1, 2, 8],
 );
 const scope = computed(() =>
   db.value.jobs.filter(
@@ -565,6 +601,104 @@ const events = computed(() =>
     .filter((l) => admin.value || l.to.includes(me.value) || l.by === me.value)
     .sort((a, b) => b.time.localeCompare(a.time)),
 );
+const onlyUnread = ref(false);
+const channels = computed(() => ({
+  message: L("Message", "留言"),
+  phone: L("Phone call", "电话记录"),
+  email: L("Email record", "邮件记录"),
+}));
+const messaging = computed(() => admin.value || supervisor.value);
+const messages = (j) =>
+  j.log.filter(
+    (l) =>
+      l.type === "note" &&
+      (admin.value || l.to.includes(me.value) || l.by === me.value),
+  );
+const unseen = (j) =>
+  messages(j).filter(
+    (l) => l.to.includes(me.value) && !l.read.includes(me.value),
+  );
+function readThread(j) {
+  if (!messaging.value || !scope.value.includes(j)) return;
+  unseen(j).forEach((l) => l.read.push(me.value));
+}
+const inbox = computed(() =>
+  scope.value
+    .filter(
+      (j) =>
+        (!onlyUnread.value || unseen(j).length) &&
+        [
+          j.name,
+          j.id,
+          j.site,
+          j.order,
+          clientName(j),
+          who(j.supervisor),
+          ...messages(j).flatMap((l) => [l.text, l.actor]),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(q.value.trim().toLowerCase()),
+    )
+    .sort((a, b) =>
+      (messages(b)[0]?.time || "").localeCompare(messages(a)[0]?.time || ""),
+    ),
+);
+const upcoming = computed(() =>
+  scope.value.filter(
+    (j) =>
+      !j.archived &&
+      !j.hold &&
+      j.start >= today &&
+      j.start < day(today, 3) &&
+      !j.completed,
+  ),
+);
+function sendNote(j) {
+  const body = draft.value.note.trim();
+  if (
+    !messaging.value ||
+    !scope.value.includes(j) ||
+    j.archived ||
+    j.delivery ||
+    !body ||
+    body.length > 2000 ||
+    !channels.value[draft.value.channel]
+  )
+    return;
+  record(j, "note", body, [admin.value ? j.supervisor : 0]);
+  Object.assign(j.log[0], {
+    channel: draft.value.channel,
+    recipient: who(admin.value ? j.supervisor : 0),
+  });
+  draft.value.note = "";
+}
+function actorInfo(id) {
+  const person = db.value.staff[id];
+  return {
+    company:
+      person?.client != null
+        ? db.value.companies[person.client]
+        : id === -1
+          ? "BuildSync"
+          : "",
+    roleId: id,
+    loginAt:
+      id === me.value ? sessionStorage.getItem(key + ".signed") || "" : "",
+  };
+}
+function roleName(l) {
+  return l.roleId === -1 ? "BuildSync" : roles.value[l.roleId] || "—";
+}
+function threadTab(j, i) {
+  tab.value = i;
+  err.value = "";
+  if (i === 3) readThread(j);
+}
+
+const messageCount = computed(() =>
+  messaging.value ? scope.value.reduce((n, j) => n + unseen(j).length, 0) : 0,
+);
 const notices = computed(() =>
   events.value.filter((l) => l.to.includes(me.value)),
 );
@@ -577,7 +711,7 @@ const rows = computed(() =>
       (page.value !== 3 || j.accepted) &&
       (page.value === 3 || !!j.archived === archive.value) &&
       (clientFilter.value === -1 || clientFilter.value === j.c) &&
-      [j.name, j.id, j.site, j.order, clientName(j)]
+      [j.name, j.id, j.site, j.order, j.task, j.siteNotes, clientName(j)]
         .join(" ")
         .toLowerCase()
         .includes(q.value.toLowerCase()) &&
@@ -631,6 +765,7 @@ const txt = computed(() =>
 );
 function record(j, type, text = "", to = [], by = me.value) {
   j.log.unshift({
+    ...actorInfo(by),
     time: stamp(),
     actor: who(by),
     email: db.value.staff[by]?.email,
@@ -643,6 +778,7 @@ function record(j, type, text = "", to = [], by = me.value) {
   err.value = "";
 }
 function go(i) {
+  onlyUnread.value = false;
   archive.value = false;
   clientFilter.value = -1;
   member.value = null;
@@ -655,6 +791,7 @@ function go(i) {
   err.value = "";
 }
 function switchRole() {
+  sessionStorage.removeItem(key + ".signed");
   viewMode.value = "list";
   sessionStorage.setItem(key + ".login", String(me.value));
   go(visible.value[0]);
@@ -737,7 +874,8 @@ function open(j, t = 0, compact = false) {
   transition.value = "";
   quick.value = compact === true;
   if (!j.id) return;
-  if (j.archived) t = 2;
+  if (t === 3 && messaging.value) readThread(j);
+  else if (j.archived) t = 2;
   else if (worker.value) t = 1;
   selected.value = j.id;
   tab.value = t;
@@ -749,6 +887,7 @@ function open(j, t = 0, compact = false) {
     delivery: j.start + "T07:00",
     reason: "",
     note: "",
+    channel: "message",
     rate: j.invoice?.rate || "",
     area: j.area || "",
     minutes: db.value.delay,
@@ -767,7 +906,7 @@ function notify(l) {
       l.j.accepted)
   )
     go(3);
-  open(l.j);
+  open(l.j, l.type === "note" && messaging.value ? 3 : 0);
 }
 function fail(a, b) {
   err.value = L(a, b);
@@ -793,6 +932,11 @@ function change(j, action) {
   if (action === "withdraw" && r?.by === me.value) {
     j.request = null;
     record(j, action, range(r), [admin.value ? j.supervisor : 0]);
+    Object.assign(j.log[0], {
+      before: range(r),
+      after: range(j),
+      reason: r.reason,
+    });
     return finishChange(j);
   }
   if (action === "approve" && r && r.by !== me.value) {
@@ -804,12 +948,18 @@ function change(j, action) {
 
     j.request = null;
     record(j, action, old + " → " + range(j), [r.by]);
+    Object.assign(j.log[0], { before: old, after: range(j), reason: r.reason });
     return finishChange(j);
   }
   if (!d.reason.trim()) return fail("Enter a reason.", "请填写原因。");
   if (action === "reject" && r && r.by !== me.value) {
     j.request = null;
     record(j, action, range(r) + " · " + d.reason, [r.by]);
+    Object.assign(j.log[0], {
+      before: range(r),
+      after: range(j),
+      reason: d.reason,
+    });
     return finishChange(j);
   }
   if (
@@ -836,6 +986,11 @@ function change(j, action) {
     record(j, action, range(r || j) + " → " + range(d) + " · " + d.reason, [
       admin.value ? j.supervisor : 0,
     ]);
+    Object.assign(j.log[0], {
+      before: range(r || j),
+      after: range(d),
+      reason: d.reason,
+    });
     finishChange(j);
   }
 }
@@ -1039,7 +1194,14 @@ function create() {
     !activeClients.value.some((c) => c.i === d.c)
   )
     return fail("Complete all fields.", "请填全资料。");
-  if (d.order && existing({ code: d.order }))
+  d.order = d.order?.trim() || "";
+  if (
+    d.order &&
+    [
+      ...db.value.jobs.flatMap((x) => [x.id, x.order]),
+      "GY-" + (2108 + db.value.jobs.length),
+    ].some((x) => x && x.toLowerCase() === d.order.toLowerCase())
+  )
     return fail("Work order already imported", "已导入该工单");
   const j = job(
     db.value.jobs.length,
@@ -1050,11 +1212,16 @@ function create() {
   );
   j.c = d.c;
   j.order = d.order;
+  j.task = d.task?.trim() || "";
+  j.siteNotes = d.siteNotes?.trim() || "";
+  j.source = d.imported ? "email" : "manual";
   if (!d.start) j.start = j.original = j.finish = "";
+  while (db.value.jobs.some((x) => x.order === j.id || x.id === j.id))
+    j.id = "GY-" + (Number(j.id.slice(3)) + 1);
   db.value.jobs.push(j);
   record(
     j,
-    d.order ? "import" : "create",
+    d.imported ? "import" : "create",
     [d.order, clientName(j), j.site, date(j.start), who(j.supervisor)].join(
       " · ",
     ),
@@ -1074,10 +1241,12 @@ if (saved !== null) {
 function sync(e) {
   if (e.key !== key || !e.newValue) return;
   const next = JSON.parse(localStorage.getItem(key));
+  const comparable = (x) =>
+    JSON.stringify(x, (k, v) => (k === "read" ? undefined : v));
   const stale =
     current.value &&
-    JSON.stringify(current.value) !==
-      JSON.stringify(next.jobs.find((x) => x.id === selected.value));
+    comparable(current.value) !==
+      comparable(next.jobs.find((x) => x.id === selected.value));
   db.value = next;
   if (db.value.staff[me.value]?.disabled) {
     go(0);
@@ -1085,6 +1254,19 @@ function sync(e) {
     sessionStorage.setItem(key + ".login", "out");
     err.value = L("Account disabled", "账号已停用");
     return;
+  }
+  if (
+    stale &&
+    tab.value === 3 &&
+    !quick.value &&
+    current.value &&
+    messaging.value
+  ) {
+    const j = current.value;
+    if (j.supervisor === draft.value.supervisor) {
+      readThread(j);
+      return;
+    }
   }
   if (stale) {
     selected.value = "";
@@ -1210,6 +1392,9 @@ onUnmounted(() => clearInterval(timer));
           <component :is="icons[i]" />{{ pages[i]
           }}<b v-if="i === 1 && unread.length" class="count">{{
             unread.length
+          }}</b
+          ><b v-if="i === 8 && messageCount" class="count">{{
+            messageCount
           }}</b>
         </button>
         <div class="mt-auto p-3">
@@ -1244,7 +1429,9 @@ onUnmounted(() => clearInterval(timer));
               {{ roles[i] }} · {{ p.name }}
             </option>
           </select>
-          <button @click="go(1)"><Bell />{{ unread.length || "" }}</button>
+          <button v-if="messaging" aria-label="Messages" @click="go(8)">
+            <MessageSquare />{{ messageCount || "" }}</button
+          ><button @click="go(1)"><Bell />{{ unread.length || "" }}</button>
         </header>
         <section>
           <div class="tools">
@@ -1660,7 +1847,89 @@ onUnmounted(() => clearInterval(timer));
               )
             }}</small>
           </article>
+          <article v-else-if="page === 8 && messaging" class="mailRoom">
+            <div class="tools p-4">
+              <input
+                v-model="q"
+                type="search"
+                :placeholder="L('Search jobs or messages', '搜索工单或消息')"
+              />
+              <button
+                class="btn"
+                :class="{ chosen: onlyUnread }"
+                @click="onlyUnread = !onlyUnread"
+              >
+                {{
+                  onlyUnread
+                    ? L("Show all", "显示全部")
+                    : L("Unread only", "仅看未读")
+                }}
+                · {{ messageCount }}
+              </button>
+              <button
+                class="btn"
+                :disabled="!messageCount"
+                @click="scope.forEach(readThread)"
+              >
+                {{ L("Mark all as read", "全部已读") }}
+              </button>
+            </div>
+            <p class="px-4 pb-3 text-sm">
+              {{
+                L(
+                  "Select a job to view or start a conversation.",
+                  "选择工单，查看或发起沟通。",
+                )
+              }}
+            </p>
+            <button
+              v-for="j in inbox"
+              :key="j.id"
+              class="threadRow"
+              @click="open(j, 3)"
+            >
+              <span
+                ><b>{{ j.name }}</b>
+                <small
+                  >{{ j.order || j.id }} · {{ clientName(j) }} ·
+                  {{ who(admin ? j.supervisor : 0) }}</small
+                ></span
+              >
+              <span class="preview">{{
+                messages(j)[0]?.text || L("No messages yet", "暂无留言")
+              }}</span>
+              <small
+                >{{
+                  j.delivery || j.archived
+                    ? L("Read only", "只读")
+                    : date(messages(j)[0]?.time)
+                }}
+                <b v-if="unseen(j).length" class="count">{{
+                  unseen(j).length
+                }}</b></small
+              >
+            </button>
+            <p v-if="!inbox.length" class="p-5">
+              {{ L("No matching conversations", "暂无匹配的会话") }}
+            </p>
+          </article>
           <article v-else>
+            <div class="tools p-4" v-if="page === 1">
+              <button class="btn" @click="onlyUnread = !onlyUnread">
+                {{
+                  onlyUnread
+                    ? L("Show all", "显示全部")
+                    : L("Unread only", "仅看未读")
+                }}</button
+              ><template v-if="messaging && upcoming.length"
+                ><small>{{
+                  L("Starts today or within two days", "今起三天内开工")
+                }}</small
+                ><button class="btn" v-for="j in upcoming" @click="open(j)">
+                  {{ j.name }} · {{ date(j.start) }}
+                </button></template
+              >
+            </div>
             <div v-if="page === 2" class="tools p-4">
               <input
                 type="search"
@@ -1680,18 +1949,32 @@ onUnmounted(() => clearInterval(timer));
             <component
               :is="page === 1 ? 'button' : 'div'"
               class="log"
-              v-for="l in page === 1 ? notices : logRows"
+              v-for="l in page === 1
+                ? onlyUnread
+                  ? unread
+                  : notices
+                : logRows"
               v-on="page === 1 ? { click: () => notify(l) } : {}"
             >
               <span class="avatar">{{ (l.actor || who(l.by))[0] }}</span>
               <div>
                 <b v-if="page === 1 && !l.read.includes(me)">● </b
                 >{{ l.j.name }} · {{ txt[l.type]
-                }}<small>{{ l.actor || who(l.by) }} · {{ l.text }}</small>
+                }}<small>{{ l.actor || who(l.by) }} · {{ l.text }}</small
+                ><small v-if="page === 2"
+                  >{{ l.company || "—" }} · {{ roleName(l) }} ·
+                  {{ l.email || "—" }} · {{ L("Signed in", "登录") }}
+                  {{ date(l.loginAt) }} {{ l.reason || "" }}</small
+                >
               </div>
               <small>{{ date(l.time) }}</small>
             </component>
-            <p class="p-6" v-if="!(page === 1 ? notices : logRows).length">
+            <p
+              class="p-6"
+              v-if="
+                !(page === 1 ? (onlyUnread ? unread : notices) : logRows).length
+              "
+            >
               {{ L("Nothing here yet", "暂无记录") }}
             </p>
           </article>
@@ -1753,17 +2036,52 @@ onUnmounted(() => clearInterval(timer));
               <option v-for="i in forClient(draft.c)" :value="i">
                 {{ who(i) }}
               </option></select
+            ><label
+              >{{ L("Work order number", "外部工单号")
+              }}<input
+                v-model="draft.order"
+                maxlength="60"
+                :readonly="draft.imported" /></label
+            ><label
+              >{{ L("Scope of work", "施工任务")
+              }}<input
+                v-model="draft.task"
+                maxlength="240"
+                placeholder="Gyprock" /></label
+            ><label
+              >{{ L("Site instructions & notes", "施工安排及备注")
+              }}<textarea
+                v-model="draft.siteNotes"
+                maxlength="1500"
+              ></textarea></label
             ><button class="primary" @click="create">
               {{ L("Create job", "创建工单") }}
             </button></template
           >
           <template v-for="j in current ? [current] : []" :key="j.id">
             <small>{{ j.id }} · {{ j.order }} · {{ j.site }} · AWST</small>
+            <div v-if="!quick && page !== 3" class="jobFacts">
+              <b
+                >Gyprock ·
+                {{ j.task || L("Plasterboard works", "石膏板施工") }}</b
+              >
+              <p v-if="j.siteNotes">{{ j.siteNotes }}</p>
+              <small v-if="!worker"
+                >{{ L("Last updated", "最近更新") }} ·
+                {{
+                  date(
+                    j.log.find((l) => admin || l.by === me || l.to.includes(me))
+                      ?.time,
+                  )
+                }}
+                AWST</small
+              >
+            </div>
             <p v-if="!worker" class="my-3">
               {{ clientName(j) }} · {{ who(j.supervisor) }}
             </p>
             <button
-              v-if="!quick && admin && !j.delivery && !j.request"
+              v-if="!quick && tab !== 3 && admin && !j.delivery && !j.request"
               class="btn"
               @click="archiveJob(j)"
             >
@@ -1813,8 +2131,10 @@ onUnmounted(() => clearInterval(timer));
               </p>
               <div class="tools">
                 <button class="btn" @click="selected = ''">
-                  {{ L("Cancel", "取消") }}</button
-                ><button class="primary" @click="applyStatus(j)">
+                  {{ L("Cancel", "取消") }}</button><button
+                  class="primary"
+                  @click="applyStatus(j)"
+                >
                   {{ L("Confirm status", "确认状态") }}
                 </button>
               </div>
@@ -1883,13 +2203,11 @@ onUnmounted(() => clearInterval(timer));
                     L('Schedule', '排期'),
                     L('Stages', '工序'),
                     L('History', '历史'),
+                    L('Messages', '沟通记录'),
                   ]"
                   class="btn"
                   :class="{ chosen: tab === i }"
-                  @click="
-                    tab = i;
-                    err = '';
-                  "
+                  @click="threadTab(j, i)"
                 >
                   {{ s }}
                 </button>
@@ -2026,28 +2344,79 @@ onUnmounted(() => clearInterval(timer));
                     </button>
                   </div>
                 </div>
-                <template v-if="!quick && !j.delivery">
+                <button v-if="!quick" class="btn mt-3" @click="threadTab(j, 3)">
+                  <MessageSquare />{{ L("Messages", "沟通记录") }} ·
+                  {{ messages(j).length }}
+                </button>
+              </template>
+              <template v-if="tab === 3 && messaging">
+                <div v-if="!j.archived && !j.delivery" class="compose">
+                  <label
+                    >{{ L("To", "接收人") }} · {{ who(admin ? j.supervisor : 0)
+                    }}<select v-model="draft.channel">
+                      <option v-for="(name, k) in channels" :value="k">
+                        {{ name }}
+                      </option>
+                    </select></label
+                  >
                   <textarea
                     v-model="draft.note"
-                    :placeholder="
-                      L('Message or phone record', '留言或电话记录')
-                    "
-                  ></textarea
-                  ><button
-                    class="btn"
-                    @click="
-                      draft.note.trim() &&
-                      (record(j, 'note', draft.note, [
-                        admin ? j.supervisor : 0,
-                      ]),
-                      (draft.note = ''))
-                    "
+                    rows="3"
+                    maxlength="2000"
+                    :placeholder="L('Write a job message…', '填写项目留言…')"
+                  ></textarea>
+                  <small>{{
+                    L(
+                      "Shared in this demo only. No external messages are sent.",
+                      "仅在演示中共享，不实际发送邮件或短信。",
+                    )
+                  }}</small>
+                  <button
+                    class="primary"
+                    :disabled="!draft.note.trim()"
+                    @click="sendNote(j)"
                   >
-                    {{ L("Add note", "添加留言") }}
-                  </button></template
+                    {{
+                      draft.channel === "message"
+                        ? L("Send message", "发送留言")
+                        : L("Share record", "共享记录")
+                    }}
+                  </button>
+                </div>
+                <p v-else class="box">
+                  {{
+                    L(
+                      "Read only · delivery booked or job archived",
+                      "只读 · 已登记送料或已归档",
+                    )
+                  }}
+                </p>
+                <div
+                  v-for="l in messages(j)"
+                  class="history chatEntry"
+                  :class="{ mine: l.by === me }"
                 >
-              </template>
-              <template v-if="tab === 1"
+                  <b
+                    >{{ l.actor || who(l.by) }} →
+                    {{ l.recipient || who(l.to[0]) || "—" }}</b
+                  >
+                  <small
+                    >{{ channels[l.channel] || txt.note }} ·
+                    {{ date(l.time) }} AWST
+                    {{
+                      l.by === me
+                        ? l.read.includes(l.to[0])
+                          ? L("· Read", "· 已读")
+                          : L("· Unread", "· 未读")
+                        : ""
+                    }}</small
+                  >
+                  <p>{{ l.text }}</p>
+                </div>
+                <p v-if="!messages(j).length">
+                  {{ L("No messages yet", "暂无留言") }}
+                </p> </template
+              ><template v-if="tab === 1"
                 ><div class="stageMeter">
                   <b
                     >{{
@@ -2211,6 +2580,61 @@ onUnmounted(() => clearInterval(timer));
   </div>
 </template>
 <style scoped>
+.threadRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  text-align: left;
+  gap: 18px;
+  padding: 18px;
+  border-top: 1px solid #e6edf5;
+  align-items: center;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.threadRow:hover,
+.jobFacts,
+.chatEntry.mine {
+  background: #f2f7ff;
+}
+.threadRow small,
+.jobFacts small {
+  display: block;
+  color: #657899;
+}
+.preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jobFacts,
+.chatEntry,
+.compose {
+  padding: 12px;
+  margin: 12px 0;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.chatEntry p,
+.jobFacts p {
+  white-space: pre-wrap;
+}
+.compose {
+  border: 1px solid #dae5f2;
+}
+.compose .primary {
+  margin-top: 10px;
+}
+@media (max-width: 680px) {
+  .threadRow {
+    grid-template-columns: 100%;
+    gap: 6px;
+  }
+  .mailRoom input {
+    width: 100%;
+  }
+}
+
 .person {
   display: flex;
   gap: 8px;
